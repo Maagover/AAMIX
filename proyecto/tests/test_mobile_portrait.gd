@@ -15,6 +15,20 @@ func render_screen(name):
 	if is_instance_valid(b.mobile.page_root):
 		var minimum=b.mobile.page_root.get_combined_minimum_size().x
 		check(minimum<=456.1,"Portrait width fits %s: %s" % [name,minimum])
+		for node in b.interface_nodes(b.mobile.page_root):
+			if node is ScrollContainer and node.has_meta("mobile_scroll"):
+				var content=node.get_child(0)
+				check(content.size.x<=node.size.x+1,"%s content width %s in %s"%[name,content.size.x,node.size.x])
+func overlay_fits(label):
+	await frames()
+	check(not b.overlay_shades.is_empty(),"Opens "+label)
+	if b.overlay_shades.is_empty():return
+	var shade=b.overlay_shades.back()
+	for node in shade.get_children():
+		if node is CenterContainer:
+			var dimensions=node.get_combined_minimum_size()
+			check(dimensions.x<=480 and dimensions.y<=854,"%s overlay fits %s"%[label,dimensions])
+	b.close_overlay(shade)
 func screenshot(name):
 	if DisplayServer.get_name()=="headless":return
 	await RenderingServer.frame_post_draw
@@ -41,9 +55,44 @@ func run():
 	b.collection.challenges=[{"stage":1,"unlocked":true,"completed":false,"missions":[]}]
 	for name in ["home","account","cards","shop","missions","packs","challenges","multiplayer","friends","trades"]:
 		await render_screen(name);await screenshot(name)
+	await render_screen("shop")
+	b.shop.confirm_purchase("0101",150)
+	await overlay_fits("purchase")
+	await render_screen("gift_code")
+	b.rewards.mission_tab="lifetime"
+	b.collection.missions.append({"id":"long","title":"Gana 50 partidas","scope":"lifetime","target":50,"progress":15,"reward_kind":"tc_pack","reward_amount":5,"claimed":false})
+	await render_screen("missions")
+	await render_screen("event")
+	b.collection.pending_opening={"kind":"tc","pack_count":1,"opening_id":"local","cards":["0101","0102","0103","0104","0105"]}
+	await render_screen("packs")
+	var reveal=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))
+	check(reveal.size()==1 and reveal[0].size.x<=452,"Pack reveal fits width")
+	check(b.interface_nodes(b.mobile.page_root).any(func(n):return n is Button and n.text=="Abrir sobre" and b.control_on_screen(n)),"Touch alternative to opening swipe is visible")
+	b.rewards.reveal_open=true
+	await render_screen("packs")
+	check(b.interface_nodes(b.mobile.page_root).any(func(n):return n is Button and n.text=="Continuar" and b.control_on_screen(n)),"Card reveal can advance by tap")
+	b.collection.pending_opening=null
+	b.social.owner_id=identity
+	b.social.loaded=true
+	var peer={"name":"Amigo de prueba","id":"qa-local"}
+	b.social.data={"friends":[peer],"friend_code":"ABCDEFGHIJKL"}
+	await render_screen("friends")
+	await render_screen("trades")
+	b.social.data.trade_room={"id":"qa","active":true,"status":"confirming","peer":peer,"role":"host","host_connected":true,"guest_connected":true,"own_code":"0101","peer_code":"0102","own_confirmed":false,"peer_confirmed":false,"revision":1}
+	await render_screen("trades")
+	b.social_ui.rooms.review(b.social.room())
+	await overlay_fits("trade confirmation")
+	b.social.data.clear()
 	b.cards_tab="decks";await render_screen("cards");await screenshot("my_decks")
 	b.online_ui.section="private";await render_screen("multiplayer")
 	b.online.lobby_mode="join";b.online.selected_deck=str(b.collection.decks[0].id);await render_screen("multiplayer");await screenshot("join")
+	b.online.lobby_mode="create"
+	await render_screen("multiplayer")
+	b.online.slot=0
+	b.online.room={"status":"waiting","code":"LOCAL","players":[{"name":"Tú","deck_id":"kajido"},null],"confirmed":[false,false]}
+	await render_screen("multiplayer")
+	b.online.room.clear()
+	b.online.slot=-1
 	b.catalog_detail("0100");await frames();check(b.overlay_shades.size()==1,"Portrait card detail opens")
 	var center=b.overlay_shades.back().get_children().filter(func(n):return n is CenterContainer)[0]
 	check(center.get_combined_minimum_size().x<=480,"Portrait card detail width fits")
@@ -51,6 +100,26 @@ func run():
 	b.preview_deck(b.collection.decks[0]);await frames();check(b.overlay_shades.size()==1,"Portrait deck preview opens");b.close_overlay(b.overlay_shades.back())
 	b.deck_builder.owner=identity;b.deck_builder.editing={"id":"","nombre":"Prueba local","cartas":[],"custom":true,"draft":true,"portada":"custom_restos"}
 	await render_screen("deck_builder");await screenshot("builder")
+	var editor=b.mobile
+	check(editor.builder_grid.columns==4,"Portrait deck editor uses four columns")
+	b.deck_builder.query="0100"
+	editor.filter_editor()
+	check(editor.builder_grid.get_children().filter(func(tile):return tile.visible).size()==1,"Live search filters without leaving the field")
+	editor.edit_quantity("0100",1)
+	check(b.deck_builder.quantity("0100")==1,"Adding a card updates editor")
+	editor.set_builder_tab("selected")
+	await frames()
+	editor.edit_quantity("0100",-1)
+	check(editor.builder_empty.visible,"Removing last copy updates selected cards")
+	b.deck_builder.open_design_picker()
+	await overlay_fits("deck design")
+	b.deck_builder.reset()
+	b.show_visual_settings()
+	await overlay_fits("visuals")
+	b.show_audio_settings()
+	await overlay_fits("audio")
+	b.show_game_settings()
+	await overlay_fits("game settings")
 	b.tutorial.start();b.tutorial.begin();b.tutorial.active=false;b.game.take_visual_events();b.presenting=false;b.started=true;b.screen="table";b.render();await frames()
 	check(is_instance_valid(b.action_panel),"Portrait board retains shared action panel")
 	var resource=b.tutorial.refs.resource

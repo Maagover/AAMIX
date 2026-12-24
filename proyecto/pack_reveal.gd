@@ -78,6 +78,9 @@ func rebuild():
 	set_meta("opening_stage", opening_stage)
 	var card_hint = "Desliza la carta hacia un costado para continuar" if cards.size() == 1 else "Desliza la carta hacia un costado para descubrir la siguiente"
 	caption = board.label("Desliza la parte superior del sobre hacia un costado" if sealed else card_hint, 21, board.MINT)
+	if board.mobile_layout:
+		caption.text="Desliza para abrir el sobre" if sealed else "Desliza la carta para continuar"
+		caption.add_theme_color_override("font_color",Color("fff3d9"))
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.position = Vector2(0, 10)
 	caption.size = Vector2(size.x, 38)
@@ -118,11 +121,12 @@ func rebuild():
 		packet_opened_art.modulate.a = 0.0
 		packet_opened_art.set_meta("pack_open_layer",true)
 		packet.add_child(packet_opened_art)
-	hint = board.label("Abre con el mouse" if sealed else "Carta %d de %d" % [revealed+1,cards.size()],22,board.GOLD)
+	hint = board.label(("Desliza para abrir" if board.mobile_layout else "Abre con el mouse") if sealed else "Carta %d de %d" % [revealed+1,cards.size()],22,board.GOLD)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.position = Vector2(0,524)
 	hint.size = Vector2(size.x,38)
 	add_child(hint)
+	if board.mobile_layout:hint.add_theme_color_override("font_color",Color("fff3d9"))
 	set_meta("pack_reveal",true)
 	show_singular_if_needed()
 
@@ -201,7 +205,7 @@ func _gui_input(event):
 				if sealed: open_packet()
 				else: slide_card()
 			elif sealed:
-				hint.text = "Abre con el mouse"
+				hint.text = ("Desliza para abrir" if board.mobile_layout else "Abre con el mouse")
 			elif is_instance_valid(current):
 				return_tween = create_tween().set_parallel(true)
 				return_tween.tween_property(current,"position",origin,.18)
@@ -210,7 +214,7 @@ func _gui_input(event):
 		travel += event.relative.x
 		if sealed:
 			# Gesture progress only: the printed wrapper never moves or rotates.
-			hint.text = "Suelta para abrir" if absf(travel) >= 65 else "Abre con el mouse"
+			hint.text = "Suelta para abrir" if absf(travel) >= 65 else ("Desliza para abrir" if board.mobile_layout else "Abre con el mouse")
 		elif is_instance_valid(current):
 			current.position.x = origin.x + travel
 			current.rotation = 0.0

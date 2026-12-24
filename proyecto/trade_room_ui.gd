@@ -43,12 +43,12 @@ func render(body):
 		var start = board.button("Invitar a intercambio",invite.bind(peer),ui.locked(),true)
 		start.set_meta("trade_invite_friend",peer.id); row.add_child(start)
 func render_room(parent, current):
-	var body = board.box(board.panel(parent),true,10); body.set_meta("trade_room_view",current.id)
+	var body = board.box(parent if board.mobile_layout else board.panel(parent),true,10); body.set_meta("trade_room_view",current.id)
 	body.add_child(board.centered_label("Sala con "+str(current.peer.name),25,board.GOLD))
 	var connected = bool(current.host_connected) and bool(current.guest_connected)
-	var people = board.box(body,false,46); people.alignment = BoxContainer.ALIGNMENT_CENTER
+	var people = board.box(body,false,10 if board.mobile_layout else 46); people.alignment = BoxContainer.ALIGNMENT_CENTER
 	for own in [true,false]:
-		var column = board.box(people,true,5); column.custom_minimum_size.x = 300
+		var column = board.box(people,true,5); column.custom_minimum_size.x = 170 if board.mobile_layout else 300
 		var host = (current.role == "host") == own
 		var online = bool(current.host_connected if host else current.guest_connected)
 		var portrait = CenterContainer.new(); column.add_child(portrait)
@@ -75,9 +75,9 @@ func render_room(parent, current):
 	ui.wrapped(body,"Normales y Especiales entre sí; Singulares sólo por Singulares. Recursos y Promocionales no se intercambian.",15)
 	body.add_child(board.button("Cancelar intercambio",cancel.bind(current.duplicate(true)),ui.locked()))
 func render_pair(parent, current):
-	var row = board.box(parent,false,44); row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var row = board.box(parent,false,10 if board.mobile_layout else 44); row.alignment = BoxContainer.ALIGNMENT_CENTER
 	for own in [true,false]:
-		var column = board.box(row,true,5); column.custom_minimum_size.x = 300
+		var column = board.box(row,true,5); column.custom_minimum_size.x = 170 if board.mobile_layout else 300
 		column.add_child(board.centered_label("Tu carta" if own else "Carta de tu amigo",18,board.MUTED))
 		var code = str(current.get("own_code" if own else "peer_code",""))
 		if board.game.catalog.has(code):

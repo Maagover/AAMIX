@@ -236,7 +236,7 @@ func open_design_picker(save_intent = null):
 	body.add_child(board.centered_label("Elige el diseño de tu mazo", 29, board.GOLD))
 	body.add_child(board.centered_label("El diseño identifica tu mazo. No consume cartas.", 17, board.MUTED))
 	var scroll = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(1010, 350)
+	scroll.custom_minimum_size = Vector2(400, 412) if board.mobile_layout else Vector2(1010, 350)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(scroll)
 	var flow = HFlowContainer.new()
@@ -248,12 +248,13 @@ func open_design_picker(save_intent = null):
 	scroll.add_child(flow)
 	for key in designs:
 		var slot = board.box(flow, true, 8)
-		slot.custom_minimum_size.x = 184
+		slot.custom_minimum_size.x = 166 if board.mobile_layout else 184
 		var choose = board.button("", select_design.bind(str(key)), false, key == picker_selected)
-		choose.custom_minimum_size = Vector2(184, 250)
+		choose.custom_minimum_size = Vector2(166, 165) if board.mobile_layout else Vector2(184, 250)
 		choose.set_meta("deck_design_option", key)
 		choose.tooltip_text = Rules.cover_name(key)
 		var picture = board.deck_cover({"custom":true, "portada":key}, 174, 236)
+		if board.mobile_layout:picture.custom_minimum_size=Vector2(114,150)
 		picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		picture.offset_left = 6
 		picture.offset_right = -6
@@ -262,7 +263,7 @@ func open_design_picker(save_intent = null):
 		choose.add_child(picture)
 		slot.add_child(choose)
 		var caption = board.centered_label("", 17, board.TEXT)
-		caption.custom_minimum_size.x = 184
+		caption.custom_minimum_size.x = 166 if board.mobile_layout else 184
 		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		slot.add_child(caption)
 		picker_choices[key] = {"button":choose, "caption":caption}

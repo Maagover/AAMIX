@@ -30,6 +30,9 @@ for(const [name,preset] of [['web','Web'],['windows','Windows Desktop']]){
   await run(`assets-${name}`,['--main-pack',path.join(build,name,name==='web'?'index.pck':'AAMIX.pck'),'--script','res://export_checks.gd']);
 }
 await fs.copyFile(path.join(root,'platform','windows','AAMIX.Session.exe'),path.join(build,'windows','AAMIX.Session.exe'));
+// The web launcher is visible while Godot downloads the game package.
+await fs.copyFile(path.join(project,'assets','logo_color.png'),path.join(build,'web','aamix.png'));
+await fs.copyFile(path.join(project,'assets','estetica_v014','valle.png'),path.join(build,'web','valle.png'));
 const metadata=JSON.parse(await fs.readFile(path.join(project,'VERSION.json'),'utf8'));
 const report={built_at:new Date().toISOString(),source_commit:process.env.SOURCE_COMMIT||process.env.GITHUB_SHA||null,base_version:metadata.version,channel:'portrait-reference-password-preview',reports};
 await fs.writeFile(path.join(build,'verification.json'),JSON.stringify(report,null,2));

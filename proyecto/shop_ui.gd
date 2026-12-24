@@ -99,12 +99,20 @@ func confirm_purchase(code,price):
 	var content = board.box(board.panel(center),true,16)
 	content.custom_minimum_size = Vector2(550,430)
 	content.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_child(board.centered_label("¿Comprar %s?" % board.game.catalog[code].nombre,27,board.GOLD))
+	content.add_child(board.centered_label("Confirmar compra" if board.mobile_layout else "¿Comprar %s?" % board.game.catalog[code].nombre,27,board.GOLD))
+	if board.mobile_layout:
+		content.custom_minimum_size.x=300
+		content.add_child(board.centered_label(board.game.catalog[code].nombre,18,board.TEXT))
 	content.add_child(board.catalog_image(code,170,230))
 	var owned = board.centered_label("(Tienes: %d)" % int(board.collection.cards.get(code,0)),15,board.MUTED)
 	owned.set_meta("purchase_owned",code)
 	content.add_child(owned)
 	content.add_child(board.centered_label("%d Restos" % price,23,board.TEXT))
+	if board.mobile_layout:
+		for pair in [["Saldo actual",board.collection.restos],["Saldo después",board.collection.restos-price]]:
+			var line=board.box(content,false,10)
+			line.add_child(board.fill(board.label(pair[0],16)))
+			line.add_child(board.label("%d Restos"%pair[1],16))
 	var actions = board.box(content,false,16)
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_child(board.button("Comprar",func():
@@ -114,6 +122,7 @@ func confirm_purchase(code,price):
 		complete_purchase()
 	,false,true))
 	actions.add_child(board.button("Cancelar",board.close_overlay.bind(shade)))
+	if board.mobile_layout:actions.move_child(actions.get_child(1),0)
 
 func complete_purchase():
 	if pending_purchase.is_empty() or board.collection.busy: return

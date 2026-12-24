@@ -82,12 +82,12 @@ func request(endpoint, payload):
 	present_received.call_deferred()
 	return ok
 func peer_row(parent, peer):
-	var row = board.box(board.panel(parent), false, 14)
+	var row = board.box(board.panel(parent), board.mobile_layout, 8 if board.mobile_layout else 14)
 	row.add_child(board.profiles.avatar(str(peer.get("avatar_code", "")), 48))
 	var name = board.label(str(peer.get("name", "Jugador")), 21)
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; row.add_child(board.fill(name)); return row
 func render_friends(body):
-	var code_row = board.box(board.panel(body), false, 16)
+	var code_row = board.box(board.panel(body), board.mobile_layout, 10 if board.mobile_layout else 16)
 	var own_code = str(social.data.get("friend_code", ""))
 	var formatted = "%s-%s-%s" % [own_code.substr(0,4), own_code.substr(4,4), own_code.substr(8,4)]
 	code_row.add_child(board.fill(board.label("Tu código: "+formatted, 23, board.GOLD)))

@@ -217,7 +217,7 @@ const PASSIVE_OVERLAYS = ["inspection","inspection_detail","detail","log","help"
 func _ready():
 	mobile = preload("res://mobile_ui.gd").new(self)
 	resized.connect(func():
-		if mobile_layout and screen=="table":mobile.refit_table())
+		if mobile_layout:mobile.resize_page())
 	DisplayServer.window_set_title("AAMIX Online v1.3.1")
 	tutorial=preload("res://tutorial.gd").new(self)
 	load_game_settings()
@@ -1306,7 +1306,7 @@ func decorate_navigation():
 			node.text_submitted.connect(func(_value):
 				var event=InputEventKey.new();event.pressed=true;event.keycode=KEY_ENTER;_unhandled_key_input(event))
 	# Existing return/close controls keep their original labels.
-	if screen == "account" and not interface_nodes(self).any(func(n):return n is Button and (n.text.begins_with("Volver") or n.text=="Inicio")):
+	if not mobile_layout and screen == "account" and not interface_nodes(self).any(func(n):return n is Button and (n.text.begins_with("Volver") or n.text=="Inicio")):
 		var back=button("←",account_back)
 		back.set_meta("navigation_control",true);back.custom_minimum_size=Vector2(36,32)
 		back.position=Vector2(get_viewport_rect().size.x-52,10);back.tooltip_text="Volver"
@@ -2373,6 +2373,7 @@ func celebrate_reward(title, description, icon_texture = null):
 	sound.play_effect("regalo_recibido")
 
 func show_configuration():
+	if mobile_layout:mobile.settings();return
 	var center = overlay("configuration")
 	var shade = center.get_parent()
 	var v = box(panel(center), true, 18)
@@ -2427,7 +2428,7 @@ func show_visual_settings():
 	v.add_child(label("Visuales", 30, GOLD))
 	var group = ButtonGroup.new()
 	for option in [["Tema Claro", false], ["Tema Oscuro", true]]:
-		var choose = button(option[0], set_visual_theme.bind(option[1]))
+		var choose = button(option[0], set_visual_theme.bind(option[1]),false,mobile_layout and dark_theme==option[1])
 		choose.toggle_mode = true
 		choose.button_group = group
 		choose.set_pressed_no_signal(dark_theme == option[1])
@@ -2466,7 +2467,10 @@ func show_audio_settings():
 	mute.button_pressed = sound.muted
 	mute.toggled.connect(sound.set_muted)
 	v.add_child(mute)
-	v.add_child(button("Probar sonido", sound.play_effect.bind("robo")))
+	v.add_child(button("Probar sonido", sound.play_effect.bind("robo"),false,mobile_layout))
+	if mobile_layout:
+		v.add_child(button("Volver",mobile.return_settings.bind(shade)))
+		return
 	v.add_child(button("Volver · Esc", close_overlay.bind(shade)))
 
 func show_log():
@@ -3016,7 +3020,7 @@ func show_game_settings():
 	var check=CheckButton.new();check.text="Pago de coste automático";check.button_pressed=automatic_cost
 	check.toggled.connect(func(value):automatic_cost=value;ask_automatic_cost=not value;save_game_settings())
 	v.add_child(check)
-	v.add_child(button("Volver",close_overlay.bind(shade)))
+	v.add_child(button("Volver",mobile.return_settings.bind(shade) if mobile_layout else close_overlay.bind(shade),false,mobile_layout))
 
 func request_card(uid,target=-1):
 	if not game.can_play(uid) or game.actor!=human:return false

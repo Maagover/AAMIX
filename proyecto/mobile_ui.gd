@@ -2,17 +2,86 @@ extends RefCounted
 ## Portrait presentation of the existing client. Rules and service calls stay shared.
 var b
 var page_root
+var page_margin
 var builder_tab = "library"
-var collection_specials = false
+var bold = FontVariation.new()
+var builder_grid
+var builder_empty
+var builder_counts
+var last_screen = ""
+const INK = Color("493720")
+const RESTOS = preload("res://restos_art.gd")
+
 const WIDTH = 480.0
 
-func _init(board): b = board
+func _init(board):
+	b = board
+	bold.base_font = ThemeDB.fallback_font
+	bold.variation_embolden = 0.65
+
+func emphasize(node):
+	node.add_theme_font_override("font",bold)
+	return node
+
+func space(parent, height=0, expand=false):
+	var pad=Control.new()
+	pad.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	pad.custom_minimum_size.y=height
+	if expand:pad.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	parent.add_child(pad)
+	return pad
+
+func sheet(parent, padding=12, selected=false):
+	var panel=b.panel(parent)
+	var style=b.panel_style("gold" if selected else "white")
+	if not b.dark_theme:
+		style.bg_color=Color("ffedbc") if selected else Color("fcf8f1")
+		style.border_color=Color("d7a342") if selected else Color("dcc69f")
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(padding)
+	panel.add_theme_stylebox_override("panel",style)
+	return panel
+
+func center_art(parent,art):
+	var center=CenterContainer.new()
+	parent.add_child(center)
+	center.add_child(art)
+	return center
+
+func compact(node, height=42, font_size=15):
+	node.custom_minimum_size.y=height
+	node.add_theme_font_size_override("font_size",font_size)
+	for state in ["normal","hover","pressed","disabled"]:
+		var skin=node.get_theme_stylebox(state).duplicate()
+		skin.content_margin_left=5
+		skin.content_margin_right=5
+		node.add_theme_stylebox_override(state,skin)
+	return node
+
+func refresh():
+	if b.screen in ["friends","trades"]:b.social_ui.reload()
+	elif b.screen=="multiplayer":b.online.discover()
+	elif b.account.signed_in() and not b.collection.busy:b.collection.load_inventory()
+	else:b.render()
+
+func outline(parent):
+	var frame=Panel.new()
+	frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	frame.add_theme_stylebox_override("panel",b.visual_theme.flat(Color.TRANSPARENT,Color("bc9743"),13))
+	parent.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left=8
+	frame.offset_top=8
+	frame.offset_right=-8
+	frame.offset_bottom=-8
+
 
 func text(parent, value, size = 18, centered = false, color = null):
 	var label = b.label(str(value),size,b.TEXT if color == null else color)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if centered: label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if size>=20:emphasize(label)
 	parent.add_child(label)
 	return label
 
@@ -21,66 +90,118 @@ func button(parent, caption, action, disabled = false, primary = false):
 	node.custom_minimum_size.y = 50
 	node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	node.add_theme_font_size_override("font_size",18)
+	if primary:emphasize(node)
 	parent.add_child(node)
 	return node
 
 func icon(parent, caption, action):
-	var node = button(parent,caption,action)
-	node.custom_minimum_size = Vector2(44,44)
-	node.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var node=compact(button(parent,"",action),44,23)
+	node.custom_minimum_size=Vector2(44,44)
+	node.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	node.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	node.tooltip_text=caption
 	var art
 	match caption:
 		"Amigos":art=preload("res://heart_icon.gd").new().configure(24)
 		"Tienda":art=preload("res://cart_icon.gd").new().configure(24)
-		"Regalo":art=b.UIIcons.view("gift",24)
+		"Regalo":art=b.UIIcons.view("gift",26)
 		"Ajustes":art=b.asset_image("estetica_v150/configuracion.png",24,24)
+		"Recargar":art=b.UIIcons.view("reload",25)
+		"Inicio","Volver":
+			var path="M3 11L12 3L21 11M6 9V21H10V14H14V21H18V9" if caption=="Inicio" else "M20 12H4M11 5L4 12L11 19"
+			var svg=Image.new()
+			svg.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'%[path,b.TEXT.to_html(false)])
+			art=TextureRect.new()
+			art.texture=ImageTexture.create_from_image(svg)
 	if art!=null:
-		node.text=""
-		var center=CenterContainer.new();center.mouse_filter=Control.MOUSE_FILTER_IGNORE;center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);node.add_child(center);center.add_child(art)
+		var center=center_art(node,art)
+		center.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		art.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	else:
-		node.text={"Volver":"‹","Inicio":"Inicio","Salir":"×","Registro":"="}.get(caption,caption)
-		node.add_theme_font_size_override("font_size",15 if caption=="Inicio" else 25)
-		if caption=="Inicio":node.custom_minimum_size.x=64
+	else:node.text=caption
 	return node
 
 func page(title, back = Callable(), paper = true):
-	var center = CenterContainer.new()
+	# A fixed navigation strip and independent scroll area keep actions reachable.
+	var center=CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	b.add_child(center)
-	var width = minf(WIDTH,b.get_viewport_rect().size.x)
-	var height = b.get_viewport_rect().size.y
-	var margin = MarginContainer.new()
-	margin.custom_minimum_size = Vector2(width,height)
-	for edge in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+edge,12)
+	var margin=MarginContainer.new()
+	margin.custom_minimum_size=Vector2(minf(WIDTH,b.size.x),b.size.y)
+	page_margin=margin
+	var pad=20 if b.screen in ["home","intro","single","multiplayer","challenges"] else 14
+	for edge in ["left","right","top","bottom"]:margin.add_theme_constant_override("margin_"+edge,pad)
 	center.add_child(margin)
-	var outer = b.box(margin,true,12)
+	if b.screen in ["home","intro","gift_code"]:outline(b)
+	var outer=b.box(margin,true,12)
 	outer.set_meta("mobile_screen",b.screen)
-	page_root = outer
-	if title != "":
-		var logo_center = CenterContainer.new();outer.add_child(logo_center)
-		logo_center.add_child(b.asset_image("logo_color.png",190,46,true))
-		var head = b.box(b.panel(outer),false,7)
+	page_root=outer
+	if title!="":
+		var floating=b.screen in ["challenges","deck_builder","decks"] or (b.screen=="cards" and b.cards_tab=="collection") or (b.screen=="packs" and b.collection.pending_opening is Dictionary)
+		var compact_head=b.screen in ["shop","missions","event","deck_builder","friends","trades","packs","cards","decks","challenges"]
+		if not floating and b.screen not in ["shop","gift_code"]:
+			center_art(outer,b.asset_image("logo_color.png",156 if compact_head else 224,39 if compact_head else 68,true))
+		var head=b.box(outer if floating else sheet(outer,7),false,7)
 		icon(head,"Volver",b.go_home if not back.is_valid() else back)
-		text(head,title,23,true)
-		icon(head,"Inicio",b.go_home)
-	var scroll = ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var middle=b.box(head,true,1)
+		b.fill(middle)
+		middle.alignment=BoxContainer.ALIGNMENT_CENTER
+		if floating:center_art(middle,b.asset_image("logo_color.png",150,37,true))
+		if b.screen=="shop":
+			var wallet=b.box(middle,false,6)
+			text(wallet,title,20)
+			wallet.add_child(RESTOS.view(22))
+			text(wallet,"%d Restos"%b.collection.restos,15,true)
+		else:text(middle,title,21,true)
+		if b.screen in ["shop","cards","missions","event","challenges","decks","friends","trades","packs"] and b.account.signed_in():
+			var reload=icon(head,"Recargar",refresh)
+			reload.disabled=b.collection.busy or b.social.busy
+		icon(head,"Inicio",b.deck_builder.leave.bind("home") if b.screen=="deck_builder" else b.go_home)
+	var scroll=ScrollContainer.new()
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.set_meta("mobile_scroll",true)
+	scroll.follow_focus=true
 	outer.add_child(scroll)
-	var shell = b.panel(scroll) if paper else VBoxContainer.new()
-	shell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	shell.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if not paper: scroll.add_child(shell)
-	var body = b.box(shell,true,14)
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var shell=sheet(scroll,12) if paper else VBoxContainer.new()
+	b.fill(shell)
+	shell.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	if not paper:scroll.add_child(shell)
+	var body=b.box(shell,true,12)
+	b.fill(body)
+	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	return body
 
+func resize_page():
+	if b.screen=="table":refit_table()
+	elif is_instance_valid(page_margin) and page_margin.is_inside_tree():
+		page_margin.custom_minimum_size=Vector2(minf(WIDTH,b.size.x),b.size.y)
+
+func route(parent,caption,action,glyph="",primary=false,disabled=false):
+	var item=emphasize(button(parent,caption,action,disabled,primary))
+	item.custom_minimum_size.y=68
+	item.add_theme_font_size_override("font_size",20)
+	if glyph in ["swords","dice","reload"]:
+		item.icon=b.UIIcons.texture(glyph)
+		item.expand_icon=true
+		item.add_theme_constant_override("icon_max_width",40)
+	elif glyph!="":
+		var symbol=b.centered_label(glyph,28,b.TEXT)
+		symbol.position=Vector2(16,12)
+		item.add_child(symbol)
+	var arrow=b.centered_label("›",30,b.TEXT)
+	item.add_child(arrow)
+	arrow.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	arrow.offset_left=-38
+	arrow.offset_right=-10
+	arrow.offset_top=-22
+	arrow.offset_bottom=22
+	return item
+
 func render_screen():
+	if last_screen!="deck_builder":builder_tab="library"
+	last_screen=b.screen
 	match b.screen:
 		"intro": intro()
 		"home": home()
@@ -98,36 +219,58 @@ func render_screen():
 		"deck_builder": builder()
 		"table": table()
 		_: return false
-	if b.screen!="table":fit_tree(page_root,minf(WIDTH,b.get_viewport_rect().size.x)-24)
+	if b.screen!="table":
+		var edge=page_margin.get_theme_constant("margin_left")
+		fit_tree(page_root,minf(WIDTH,b.get_viewport_rect().size.x)-2*edge)
 	return true
 
 func intro():
 	var body = page("",Callable(),false)
-	hero(body,280)
+	space(body,18,true)
+	hero(body,252)
 	button(body,"Iniciar sesión",b.open_account,false,true)
 	button(body,"Jugar como invitado",b.play_guest)
 	text(body,"Usa tu misma cuenta de PC para recuperar tus cartas y mazos.",17,true,Color("fff3d1"))
+	space(body,18,true)
 
 func home():
-	var body = page("",Callable(),false)
-	var head = b.box(b.panel(body),false,7)
-	var profile = b.button("",b.open_account)
-	profile.custom_minimum_size = Vector2(48,48)
-	var avatar = b.profiles.avatar(b.profiles.current_code(),42)
-	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	profile.add_child(avatar);head.add_child(profile)
-	var identity = b.box(head,true,2);identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text(identity,"Invitado" if b.guest else b.account.display_name(),17)
-	if not b.guest: text(identity,"%d Restos" % b.collection.restos,14)
+	var body=page("",Callable(),false)
+	space(body,6)
+	var head=b.box(body,false,9)
+	var profile=b.button("",b.open_account)
+	profile.flat=true
+	profile.tooltip_text="Mi cuenta"
+	profile.custom_minimum_size=Vector2(52,52)
+	center_art(profile,b.profiles.avatar(b.profiles.current_code(),48)).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for part in b.interface_nodes(profile):
+		if part!=profile:part.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	head.add_child(profile)
+	var identity=b.box(head,true,2)
+	identity.alignment=BoxContainer.ALIGNMENT_CENTER
+	b.fill(identity)
+	var player=emphasize(text(identity,"Invitado" if b.guest else b.account.display_name(),17))
+	player.max_lines_visible=1
+	player.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	if not b.guest:
+		var wallet=b.box(identity,false,4)
+		wallet.add_child(RESTOS.view(18))
+		text(wallet,"%d Restos"%b.collection.restos,14,false,Color("ffdb7b")).set_meta("reference_text",true)
 	icon(head,"Amigos",b.social_ui.open_friends)
 	icon(head,"Tienda",b.go_shop)
 	icon(head,"Regalo",b.open_account_feature.bind("gift_code"))
 	icon(head,"Ajustes",b.show_configuration)
-	hero(body,260)
+	space(body,22,true).size_flags_stretch_ratio=0.3
+	hero(body,196)
+	space(body,20)
+	var actions=b.box(body,true,18)
+	actions.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	actions.custom_minimum_size.x=364
 	for option in [["Partida individual",b.open_single],["Multijugador",b.show_multiplayer],["Mi Colección",b.open_collection],["Misiones",b.open_account_feature.bind("missions")]]:
-		button(body,option[0],option[1],false,option[0]=="Partida individual")
-	if not b.collection.active_events().is_empty(): button(body,"Evento activo",b.rewards.open_screen.bind("event"))
-	text(body,"AAMIX · Versión web de prueba",13,true,Color("fff3d1"))
+		var entry=emphasize(button(actions,option[0],option[1],false,option[0]=="Partida individual"))
+		entry.custom_minimum_size.y=64
+		entry.add_theme_font_size_override("font_size",22)
+	if not b.collection.active_events().is_empty():button(actions,"Evento activo",b.rewards.open_screen.bind("event"))
+	space(body,16,true)
 
 func hero(parent,height):
 	var frame=Control.new();frame.custom_minimum_size.y=height;frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL;parent.add_child(frame)
@@ -141,15 +284,20 @@ func fit_hero(frame,art):
 	if not is_instance_valid(frame) or not is_instance_valid(art):return
 	var ratio=minf(frame.size.x/540.0,frame.size.y/400.0)
 	art.scale=Vector2.ONE*ratio;art.position=Vector2((frame.size.x-520*ratio)/2.0,40*ratio)
+	art.logo.set_meta("rest_position",Vector2(15,186))
+	art.logo.position.y=186
 
 func single():
 	var body = page("Partida individual")
 	text(body,"Elige cómo quieres jugar",22,true)
-	button(body,"Partida aleatoria",b.open_random,false,true)
-	button(body,"Desafío AAMIX",b.open_challenges,false,true)
-	button(body,"Tutorial con Sam",b.tutorial.start)
+	route(body,"Partida aleatoria",b.open_random,"dice",true)
+	route(body,"Desafío AAMIX",b.open_challenges,"swords",true)
+	route(body,"Tutorial con Sam",b.tutorial.start)
 	if b.started and b.game.winner == -1: button(body,"Continuar partida",func():b.screen="table";b.render())
 	if b.event_battle_available(): button(body,"Partida de evento",b.open_event_battle)
+
+	space(body,20,true)
+	button(body,"Volver",b.go_home)
 
 func tutorial_intro():
 	var body=page("Tutorial con Sam",b.tutorial.leave)
@@ -160,27 +308,45 @@ func tutorial_intro():
 	button(body,"Saltar tutorial",b.tutorial.leave)
 
 func deck_row(parent, deck, action, caption = "Elegir", selected = false):
-	var row = b.box(b.panel(parent),false,12)
+	var row=b.box(sheet(parent,10,selected),false,13)
 	row.set_meta("mobile_deck",str(deck.get("id","")))
-	row.add_child(b.deck_cover(deck,80,108))
-	var info = b.box(row,true,7);info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cover=b.button("",b.preview_deck.bind(deck))
+	cover.flat=true
+	cover.tooltip_text="Ver mazo"
+	cover.custom_minimum_size=Vector2(88,116)
+	row.add_child(cover)
+	var art=b.deck_cover(deck,88,116)
+	cover.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var info=b.box(row,true,6)
+	b.fill(info)
+	info.alignment=BoxContainer.ALIGNMENT_CENTER
 	text(info,str(deck.nombre),20)
-	var count = 0
-	for entry in deck.cartas: count += int(entry.cantidad)
-	text(info,"%d cartas%s" % [count," · Borrador" if deck.get("draft",false) else ""],14)
-	button(info,"Seleccionado" if selected else caption,action,b.collection.busy,selected or caption=="Elegir")
-	return info
+	var count=0
+	var resources=0
+	for entry in deck.cartas:
+		count+=int(entry.cantidad)
+		if b.game.catalog.get(entry.codigo,{}).get("clase","")=="Recurso":resources+=int(entry.cantidad)
+	var summary="%d cartas"%count
+	if b.screen=="cards":
+		summary=("Borrador" if deck.get("draft",false) else ("Personalizado" if deck.get("custom",false) else "Obtenido"))+" · "+summary
+	elif b.screen=="decks":summary+=" · %d Recursos"%resources
+	text(info,summary,15)
+	var actions=b.box(info,false,5)
+	compact(button(actions,"✓ Seleccionado" if selected else caption,action,b.collection.busy,selected or caption=="Elegir"),44,16)
+	return actions
 
 func decks():
-	var gift = b.screen == "gift"
-	var body = page("Tu primer mazo" if gift else "Elige tu mazo",b.open_single)
-	if gift: text(body,"Elige uno de los tres mazos base. El regalo se entrega una sola vez por cuenta.",18)
-	var available = b.game.decklists if gift else b.play_decks()
+	var gift=b.screen=="gift"
+	var body=page("Tu primer mazo" if gift else "Elige tu mazo",b.open_single)
+	if gift:text(body,"Elige uno de los tres mazos base. El regalo se entrega una sola vez por cuenta.",18)
+	else:text(body,"Desafío AAMIX" if b.selected_challenge_stage>0 else "Partida individual",18,true)
+	var available=b.game.decklists if gift else b.play_decks()
 	for i in range(available.size()):
-		var deck = available[i]
-		var action = b.confirm_gift.bind(deck) if gift else b.start_match.bind(i)
-		var info = deck_row(body,deck,action)
-		button(info,"Ver mazo",b.preview_deck.bind(deck))
+		var deck=available[i]
+		deck_row(body,deck,b.confirm_gift.bind(deck) if gift else b.start_match.bind(i))
+	space(body,8,true)
+	button(body,"Volver",b.open_single)
 
 func versus():
 	if b.pending_match.is_empty(): single();return
@@ -207,6 +373,8 @@ func account():
 		button(body,"Copiar ID",b.copy_player_id)
 		text(body,"Este ID identifica la misma cuenta en PC y celular.",16)
 		button(body,"Cerrar sesión",b.account.sign_out,b.account.busy or b.collection.busy)
+		space(body,20,true)
+		button(body,"Volver al inicio",b.go_home,false,true)
 		return
 	var tabs = b.box(body,false,8)
 	button(tabs,"Ingresar",b.account_mode.bind(false),b.account.busy,not b.account_register)
@@ -232,116 +400,243 @@ func password_form(parent):
 	text(parent,b.account.status,16)
 	if not recovering:button(parent,"Jugar como invitado",b.play_guest,b.account.busy)
 
-func collection_tabs(parent):
-	var tabs = b.box(parent,false,6)
-	for item in [["Colección","collection"],["Mis Mazos","decks"]]:
-		var node = button(tabs,item[0],b.select_cards_tab.bind(item[1]),false,b.cards_tab==item[1] and b.screen=="cards")
-		node.add_theme_font_size_override("font_size",15)
-	var packs = button(tabs,"Mis sobres",b.rewards.open_screen.bind("packs"),false,b.screen=="packs")
-	packs.add_theme_font_size_override("font_size",15)
+func collection_tab(tab):
+	b.screen="cards"
+	b.select_cards_tab(tab)
 
-func card_tile(parent, code, amount, width = 78, show_name = false):
-	var slot = b.box(parent,true,3)
-	slot.custom_minimum_size.x = width
-	var picture = b.button("",b.catalog_detail.bind(code))
-	picture.custom_minimum_size = Vector2(width,width*1.4)
+func collection_tabs(parent):
+	var tabs=b.box(parent,false,7)
+	for item in [["Colección","collection"],["Mis Mazos","decks"],["Mis sobres","packs"]]:
+		var packs=item[1]=="packs"
+		var action=b.rewards.open_screen.bind("packs") if packs else collection_tab.bind(item[1])
+		var active=b.screen=="packs" if packs else b.screen=="cards" and item[1]==b.cards_tab
+		compact(button(tabs,item[0],action,false,active),44,16)
+
+func tiles(parent,columns,gap=8):
+	var grid=GridContainer.new()
+	grid.columns=columns
+	grid.set_meta("reference_grid",true)
+	grid.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	grid.add_theme_constant_override("h_separation",gap)
+	grid.add_theme_constant_override("v_separation",12)
+	parent.add_child(grid)
+	return grid
+
+func card_tile(parent,code,amount,width=76,show_name=false):
+	var slot=b.box(parent,true,3)
+	slot.custom_minimum_size.x=width
+	var picture=b.button("",b.catalog_detail.bind(code))
+	picture.custom_minimum_size=Vector2(width,width*1.37)
 	picture.set_meta("mobile_catalog_card",code)
-	var art = b.catalog_image(code,width,width*1.4)
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	picture.add_child(art);slot.add_child(picture)
-	if amount == 0: art.modulate = Color(0.3,0.3,0.3,0.3)
-	text(slot,str(code)+" · ×%d" % amount,12,true)
-	if show_name: text(slot,b.game.catalog[code].nombre,13,true)
+	slot.add_child(picture)
+	if amount>0:
+		var art=b.catalog_image(code,width,width*1.37)
+		picture.add_child(art)
+		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	text(slot,str(code)+(" · ×%d"%amount if amount>0 else ""),13,true)
+	if show_name:text(slot,b.game.catalog[code].nombre,14,true)
 	return slot
 
 func cards():
-	var body = signed_body("Mi Colección")
-	if body == null: return
+	if not b.account.signed_in():b.screen="account";account();return
+	var decks_view=b.cards_tab=="decks"
+	var body=page("Mi Colección",b.go_home,decks_view)
 	collection_tabs(body)
-	if not b.collection.loaded: text(body,"Cargando tu colección…");return
-	if b.cards_tab == "decks":
+	if not b.collection.loaded:text(body,"Cargando tu colección…");return
+	if decks_view:
+		text(body,"Mis Mazos",22,true)
 		for deck in b.collection.decks:
-			var info = deck_row(body,deck,b.preview_deck.bind(deck),"Ver")
-			if deck.get("custom",false) or deck.get("editable",false):button(info,"Editar",b.deck_builder.open.bind(deck),b.collection.busy)
-			if deck.get("custom",false):button(info,"Eliminar",b.confirm_delete_deck.bind(deck),b.collection.busy)
-		button(body,"+ Crear mazo",b.deck_builder.open,b.collection.busy,true)
+			var actions=deck_row(body,deck,b.preview_deck.bind(deck),"Ver")
+			if deck.get("custom",false) or deck.get("editable",false):
+				compact(button(actions,"Editar",b.deck_builder.open.bind(deck),b.collection.busy))
+			if deck.get("custom",false):
+				compact(button(actions,"Eliminar",b.confirm_delete_deck.bind(deck),b.collection.busy),42,14)
+		button(page_root,"+ Crear mazo",b.deck_builder.open,b.collection.busy,true)
 		return
-	var codes = b.game.catalog.keys().filter(b.collection_card_visible);codes.sort()
-	var total = 0;var collected = 0
+	var codes=b.game.catalog.keys().filter(b.collection_card_visible)
+	codes.sort()
+	var total=0
+	var collected=0
 	for code in codes:
-		total += int(b.collection.cards.get(code,0))
-		if int(b.collection.cards.get(code,0))>0: collected+=1
-	text(body,"%d cartas · %d de %d coleccionadas" % [total,collected,codes.size()],16,true)
+		total+=int(b.collection.cards.get(code,0))
+		if int(b.collection.cards.get(code,0))>0:collected+=1
+	text(body,"%d cartas · %d de %d coleccionadas"%[total,collected,codes.size()],16,true)
+	var specials
 	for family in ["normal","promocionales","exclusive"]:
-		var selected = codes.filter(func(code):
+		var selected=codes.filter(func(code):
 			var d=b.game.catalog[code]
-			return (d.get("event_exclusive",false) if family=="exclusive" else (not d.get("event_exclusive",false) and (d.get("subcoleccion","")=="promocionales" if family=="promocionales" else d.get("subcoleccion","")!="promocionales"))))
-		if selected.is_empty(): continue
-		if family != "normal": text(body,"Promocionales" if family=="promocionales" else "Cartas exclusivas",21,true)
-		var grid = GridContainer.new();grid.columns=5
-		grid.add_theme_constant_override("h_separation",6);grid.add_theme_constant_override("v_separation",12)
-		body.add_child(grid)
-		for code in selected: card_tile(grid,code,int(b.collection.cards.get(code,0)))
+			if d.get("event_exclusive",false):return family=="exclusive"
+			return (d.get("subcoleccion","")=="promocionales")==(family=="promocionales") and family!="exclusive")
+		if selected.is_empty():continue
+		if family!="normal":
+			if specials==null:
+				specials=b.box(sheet(body,8),true,12)
+				text(specials,"Promocionales y cartas exclusivas",20,true)
+			text(specials,"Promocionales" if family=="promocionales" else "Cartas exclusivas",18,true)
+		var grid=tiles(body if family=="normal" else specials,5,8)
+		for code in selected:card_tile(grid,code,int(b.collection.cards.get(code,0)),78 if family=="normal" else 74)
 
 func shop():
-	var body = signed_body("Tienda")
-	if body == null:return
-	text(body,"%d Restos" % b.collection.restos,21,true)
-	button(body,"Recargar tienda",b.collection.load_inventory,b.collection.busy)
+	var body=signed_body("Tienda")
+	if body==null:return
 	if not b.collection.loaded:text(body,"Cargando tienda…");return
-	if not b.shop.pending_purchase.is_empty(): button(body,"Reintentar compra pendiente",b.shop.complete_purchase,b.collection.busy,true)
-	var grid=GridContainer.new();grid.columns=4
-	grid.add_theme_constant_override("h_separation",7);grid.add_theme_constant_override("v_separation",12);body.add_child(grid)
-	var available=b.collection.shop.duplicate();available.sort_custom(func(a,c):return int(a.price)<int(c.price) if a.price!=c.price else str(a.code)<str(c.code))
+	if not b.shop.pending_purchase.is_empty():button(body,"Reintentar compra pendiente",b.shop.complete_purchase,b.collection.busy,true)
+	var grid=tiles(body,4,6)
+	var available=b.collection.shop.duplicate()
+	available.sort_custom(func(a,c):return int(a.price)<int(c.price) if a.price!=c.price else str(a.code)<str(c.code))
 	for entry in available:
 		if not b.game.catalog.has(entry.code):continue
 		var d=b.game.catalog[entry.code]
 		if d.clase=="Recurso" or d.get("subcoleccion","") in ["promocionales","promocional"]:continue
-		var item=b.box(grid,true,4)
-		var picture=b.catalog_image(entry.code,96,132);item.add_child(picture)
-		var price=button(item,"%d Restos" % entry.price,b.shop.confirm_purchase.bind(str(entry.code),int(entry.price)),b.collection.busy or not b.shop.pending_purchase.is_empty() or b.collection.restos<int(entry.price),true)
-		price.add_theme_font_size_override("font_size",13)
+		var item=b.box(sheet(grid,4),true,4)
+		var pic=b.button("",b.catalog_detail.bind(entry.code))
+		pic.custom_minimum_size=Vector2(86,118)
+		item.add_child(pic)
+		var art=b.catalog_image(entry.code,86,118)
+		pic.add_child(art)
+		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var disabled=b.collection.busy or not b.shop.pending_purchase.is_empty() or b.collection.restos<int(entry.price)
+		compact(button(item,"%d Restos"%entry.price,b.shop.confirm_purchase.bind(str(entry.code),int(entry.price)),disabled,true),40,13)
 
 func rewards():
-	var title={"missions":"Misiones","event":"Misiones","gift_code":"Código de regalo","packs":"Mis sobres"}.get(b.screen,"Recompensas")
-	var body=signed_body(title)
-	if body==null:return
+	if not b.account.signed_in():b.screen="account";account();return
+	var opening=b.screen=="packs" and b.collection.pending_opening is Dictionary
+	var title={"missions":"Misiones","event":"Misiones","gift_code":"Código de regalo","packs":"Mis sobres" if opening else "Mi Colección"}[b.screen]
+	if b.screen=="missions" and b.rewards.mission_tab=="event":b.rewards.mission_tab="daily"
+	var body=page(title,b.go_home,not opening and b.screen in ["event","packs"])
 	if b.screen in ["missions","event"]:
-		var tabs=b.box(body,false,6)
+		var tabs=b.box(sheet(body,7),false,6)
 		for entry in [["Diarias","daily"],["Históricas","lifetime"],["Evento","event"]]:
-			var choose=button(tabs,entry[0],select_mission_tab.bind(entry[1]),false,b.rewards.mission_tab==entry[1])
-			choose.add_theme_font_size_override("font_size",15)
-		if b.screen=="event" or b.rewards.mission_tab=="event":b.rewards.render_event(body)
-		else:b.rewards.render_mission(body)
-	elif b.screen=="gift_code":b.rewards.render_code(body)
+			var active=b.screen=="event" if entry[1]=="event" else b.screen!="event" and b.rewards.mission_tab==entry[1]
+			compact(button(tabs,entry[0],select_mission_tab.bind(entry[1]),false,active),44,16)
+		if b.screen=="event":b.rewards.render_event(body)
+		else:
+			b.rewards.render_mission(body)
+	elif b.screen=="gift_code":
+		space(body,20,true)
+		center_art(body,b.UIIcons.view("gift",90))
+		space(body,32)
+		var form=b.box(sheet(body,20),true,16)
+		b.rewards.render_code(form)
+		form.get_child(0).hide()
+		button(form,"Volver",b.go_home)
+		space(body,30,true)
+	elif opening:
+		b.rewards.render_packs(body)
+		for child in body.get_children():
+			if child.has_meta("pack_reveal"):pack_controls(body,child)
 	else:
 		collection_tabs(body)
-		if b.collection.pending_opening is Dictionary:
-			b.rewards.render_packs(body)
-		else:
-			var kinds=[["tc",b.collection.packs,"Sobres TC",preload("res://pack_art.gd").texture(false)],["normal_card",b.collection.normal_packs,"Carta aleatoria",preload("res://normal_pack_art.gd").texture(false)],["halloween",b.collection.halloween_packs,"AAMIX Halloween",preload("res://halloween_pack_art.gd").texture(false)]]
-			var empty=true
-			for pack in kinds:
-				if int(pack[1])<=0:continue
-				empty=false
-				var row=b.box(b.panel(body),false,12)
-				var art=TextureRect.new();art.texture=pack[3];art.custom_minimum_size=Vector2(82,126);art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;row.add_child(art)
-				var info=b.box(row,true,7);info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-				text(info,pack[2],21);text(info,"%d disponibles" % int(pack[1]),16)
-				button(info,"Abrir",b.rewards.start_opening.bind(pack[0]),b.collection.busy or b.rewards.opening_in_flight,true)
-				if int(pack[1])>1:button(info,"Abrir todos",b.rewards.start_opening.bind(pack[0],true),b.collection.busy or b.rewards.opening_in_flight)
-			if empty:text(body,"No tienes sobres por abrir",22,true)
+		text(body,"Mis sobres",24)
+		text(body,"Las cartas se añaden a tu colección.",16)
+		var kinds=[["tc",b.collection.packs,"Sobres TC",preload("res://pack_art.gd")],["normal_card",b.collection.normal_packs,"Carta aleatoria",preload("res://normal_pack_art.gd")],["halloween",b.collection.halloween_packs,"AAMIX Halloween",preload("res://halloween_pack_art.gd")]]
+		var empty=true
+		for pack in kinds:
+			if int(pack[1])<=0:continue
+			empty=false
+			var row=b.box(sheet(body),false,12)
+			var art=TextureRect.new()
+			art.texture=pack[3].texture(false)
+			art.custom_minimum_size=Vector2(88,136)
+			art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+			art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(art)
+			var info=b.box(row,true,8)
+			b.fill(info)
+			info.alignment=BoxContainer.ALIGNMENT_CENTER
+			text(info,pack[2],21)
+			text(info,"%d disponibles"%int(pack[1]),16)
+			var actions=b.box(info,false,7)
+			var busy=b.collection.busy or b.rewards.opening_in_flight
+			compact(button(actions,"Abrir",b.rewards.start_opening.bind(pack[0]),busy,true),46,16)
+			if int(pack[1])>1:compact(button(actions,"Abrir todos",b.rewards.start_opening.bind(pack[0],true),busy),46,16)
+		if empty:text(body,"No tienes sobres por abrir",22,true)
 	if b.collection.status!="":text(body,b.collection.status,16)
+
+func pack_controls(body,reveal):
+	reveal.custom_minimum_size=Vector2(0,570)
+	var dots=text(body,"",18,true,Color("ffdc87"))
+	dots.set_meta("reference_text",true)
+	var advance=button(body,"Continuar",func():
+		if reveal.animating or reveal.revealed>=reveal.cards.size():return
+		if reveal.sealed:reveal.open_packet()
+		else:reveal.slide_card(),false,true)
+	var update=func():
+		if not is_instance_valid(reveal):return
+		var count=reveal.cards.size()
+		var pos=reveal.revealed
+		advance.text="Abrir sobre" if reveal.sealed else "Continuar"
+		dots.visible=not reveal.sealed
+		dots.text="○  ".repeat(pos)+"●"+"  ○".repeat(count-pos-1) if count<=10 and pos<count else ""
+	reveal.packet_opened.connect(update)
+	reveal.progress_changed.connect(func(_index):update.call())
+	update.call()
 
 func select_mission_tab(tab):
 	b.rewards.mission_tab=tab
 	b.screen="event" if tab=="event" else "missions"
 	b.render()
 
+func mission_row(parent,model,action):
+	var holder=sheet(parent,10)
+	holder.set_meta("mission_card",true)
+	var row=b.box(holder,false,8)
+	var claimed=bool(model.get("claimed",false))
+	var ready=bool(model.get("ready",false)) and not claimed
+	var art=b.box(row,false,2)
+	for prize in model.prizes.slice(0,2):
+		if prize.kind=="avatar":art.add_child(b.profiles.avatar(prize.code,38))
+		else:
+			var icon=TextureRect.new()
+			icon.texture=prize.texture
+			icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon.custom_minimum_size=Vector2(38,56)
+			icon.set_meta("mission_reward_icon",prize.kind)
+			art.add_child(icon)
+	var info=b.box(row,true,5)
+	info.alignment=BoxContainer.ALIGNMENT_CENTER
+	b.fill(info)
+	emphasize(text(info,model.title,17))
+	var subtitle=text(info,"Recompensa · "+model.caption,14,false,b.MUTED)
+	var bar
+	if int(model.goal)>1:
+		bar=ProgressBar.new()
+		bar.show_percentage=false
+		bar.max_value=model.goal
+		bar.value=model.progress
+		bar.custom_minimum_size.y=9
+		bar.add_theme_stylebox_override("background",b.visual_theme.flat(Color("e1d8c6")))
+		bar.add_theme_stylebox_override("fill",b.visual_theme.flat(Color("be8221")))
+		info.add_child(bar)
+	var controls=b.box(row,true,4)
+	controls.alignment=BoxContainer.ALIGNMENT_CENTER
+	text(controls,"%d / %d"%[model.progress,model.goal],15,true)
+	var claim=compact(button(controls,"✓ Recibido" if claimed else ("Al ganar" if model.has("pending_hint") else "Reclamar"),action,not ready or b.collection.busy,ready),42,15)
+	claim.custom_minimum_size.x=100
+	claim.set_meta("mission_reward_button",true)
+	if b.screen!="missions" or b.rewards.mission_tab=="daily":row.move_child(art,-1)
+	return {"shell":holder,"row":row,"subtitle":subtitle,"bar":bar,"icon":claim}
+
+func settings():
+	var center=b.overlay("configuration")
+	var shade=center.get_parent()
+	var body=b.box(sheet(center,20),true,14)
+	body.custom_minimum_size.x=366
+	var heading=b.box(body,false,10)
+	heading.add_child(b.asset_image("estetica_v150/configuracion.png",31,31))
+	text(heading,"Configuración",24)
+	for item in [["Juego",b.show_game_settings,"+"],["Sonido",b.show_audio_settings,"♪"],["Visuales",b.show_visual_settings,"◉"]]:
+		route(body,item[0],func():b.close_overlay(shade);item[1].call(),item[2])
+	button(body,"Volver",b.close_overlay.bind(shade),false,true)
+
+func return_settings(shade):
+	b.close_overlay(shade)
+	settings()
+
 func challenges():
-	var body=signed_body("Desafío AAMIX")
-	if body==null:return
+	if not b.account.signed_in():b.screen="account";account();return
+	var body=page("Desafío AAMIX",b.open_single)
 	var definition=b.CHALLENGES[b.challenge_page]
 	var state=b.challenge_state(definition.stage)
 	text(body,"Nivel %d" % definition.stage,27,true)
@@ -356,32 +651,51 @@ func challenges():
 		b.challenge_ui.mission_row(body,definition.stage,{"id":"first_victory","title":"Primera victoria","goal":1,"progress":1 if completed else 0,"claimed":completed,"can_claim":false,"reward_packs":definition.reward_packs,"reward_cover":definition.has("reward_cover")})
 		for mission in state.get("missions",[]):b.challenge_ui.mission_row(body,definition.stage,mission)
 		button(body,"Volver a jugar" if completed else "Jugar nivel",b.choose_challenge.bind(definition.stage),b.collection.busy,true)
-	var controls=b.box(body,false,8)
+	var controls=b.box(page_root,false,8)
+	controls.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 	button(controls,"Anterior",challenge_page.bind(-1),b.challenge_page<=0)
-	text(controls,"%d / %d" % [b.challenge_page+1,b.CHALLENGES.size()],18,true)
+	text(b.box(sheet(controls,10)),"%d / %d" % [b.challenge_page+1,b.CHALLENGES.size()],18,true).custom_minimum_size.x=80
 	button(controls,"Siguiente",challenge_page.bind(1),b.challenge_page>=b.CHALLENGES.size()-1)
 
 func challenge_page(delta):
 	b.challenge_page=clampi(b.challenge_page+delta,0,b.CHALLENGES.size()-1);b.render()
 
 func multiplayer():
-	var body=signed_body("Multijugador")
-	if body==null:return
-	var online=b.online;var ui=b.online_ui
+	if not b.account.signed_in():b.screen="account";account();return
+	var online=b.online
+	var ui=b.online_ui
+	var title="Multijugador"
+	var back=b.go_home
+	if not online.room.is_empty():title="Sala privada"
+	elif ui.section!="hub":
+		title="Partida privada"
+		back=b.show_multiplayer
+		if online.lobby_mode in ["create","join"]:
+			title="Crear sala" if online.lobby_mode=="create" else "Unirme a una sala"
+			back=ui.choose_mode.bind("choice")
+	var body=page(title,back)
 	if not online.incompatible_room.is_empty():
 		text(body,"Sala con otra versión de las reglas",23,true)
 		text(body,online.status,17)
 		button(body,"Cerrar sala anterior",ui.confirm_incompatible_leave,online.busy,true);return
 	if not online.room.is_empty():
 		if str(online.room.get("status",""))=="finished":ui.render_rematch(body);return
-		text(body,"Sala privada",25,true)
+		text(body,"Código de sala",18,true)
 		text(body,str(online.room.get("code","")),32,true)
 		button(body,"Copiar código",func():DisplayServer.clipboard_set(str(online.room.get("code",""))))
 		var people=b.box(body,false,12)
 		var entries=online.room.get("players",[])
 		for p in range(2):
 			var info=b.box(b.panel(people),true,8);info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var entry=entries[p] if entries.size()>p else {}
+			var entry=entries[p] if entries.size()>p and entries[p] is Dictionary else {}
+			center_art(info,b.profiles.avatar(str(entry.get("avatar_code","")),48))
+			var id=str(entry.get("deck_id",""))
+			var deck=b.owned_deck(id) if p==online.slot and id!="" else {}
+			var box=b.deck_cover(deck if not deck.is_empty() else id,100,130)
+			if box.texture!=null:center_art(info,box)
+			else:
+				box.free()
+				center_art(info,b.asset_image("dorso.jpg",92,130))
 			text(info,str(entry.get("name","Esperando jugador")),18,true)
 			text(info,"Confirmado" if online.room.get("confirmed",[false,false])[p] else "Por confirmar",14,true)
 		text(body,online.status,17,true)
@@ -393,82 +707,161 @@ func multiplayer():
 		return
 	if ui.section=="hub":
 		text(body,"Juega con un amigo o intercambia cartas.",20,true)
-		button(body,"Partida privada",ui.open_private,false,true)
-		button(body,"Intercambio",b.social_ui.open_trades)
+		route(body,"Partida privada",ui.open_private,"♙")
+		route(body,"Intercambio",b.social_ui.open_trades,"⇄")
+		space(body,10,true)
+		button(body,"Volver",b.go_home)
 		return
 	if online.lobby_mode in ["create","join"]:
-		text(body,"Crear sala" if online.lobby_mode=="create" else "Unirme a una sala",25,true)
+		if online.lobby_mode=="join":text(body,"Código de la sala",19,true)
 		if online.lobby_mode=="join":
-			var field=LineEdit.new();field.custom_minimum_size.y=50;field.max_length=8;field.text=online.joining_code;field.placeholder_text="Código de la sala";field.text_changed.connect(func(value):online.joining_code=str(value).to_upper());body.add_child(field)
+			var field=LineEdit.new();field.custom_minimum_size.y=50;field.max_length=8;field.alignment=HORIZONTAL_ALIGNMENT_CENTER;field.add_theme_font_size_override("font_size",22);field.text=online.joining_code;field.placeholder_text="Código de la sala";field.text_changed.connect(func(value):online.joining_code=str(value).to_upper());body.add_child(field)
 		text(body,"Elige tu mazo",20)
 		for deck in b.collection.playable_decks():deck_row(body,deck,ui.select_deck.bind(str(deck.id)),"Elegir",str(deck.id)==online.selected_deck)
-		button(body,"Crear sala" if online.lobby_mode=="create" else "Unirme",ui.launch_room,online.busy or online.selected_deck.is_empty(),true)
-		button(body,"Volver",ui.choose_mode.bind("choice"),online.busy)
+		button(page_root,"Crear sala" if online.lobby_mode=="create" else "Unirme",ui.launch_room,online.busy or online.selected_deck.is_empty(),true)
+		button(page_root,"Volver",ui.choose_mode.bind("choice"),online.busy)
 	else:
+		space(body,15,true)
 		text(body,"Salas privadas para 2 jugadores",21,true)
-		button(body,"Crear sala",ui.choose_mode.bind("create"),online.busy,true)
-		button(body,"Unirme con código",ui.choose_mode.bind("join"),online.busy)
-		button(body,"Retomar sala",online.discover,online.busy)
+		route(body,"Crear sala",ui.choose_mode.bind("create"),"+",false,online.busy)
+		route(body,"Unirme con código",ui.choose_mode.bind("join"),"#",false,online.busy)
+		route(body,"Retomar sala",online.discover,"reload",false,online.busy)
 		text(body,"El creador debe mantener el juego abierto y en primer plano durante la partida.",16,true)
 	if online.status!="":text(body,online.status,17,true)
+	space(body,10,true)
 
 func social():
-	var body=signed_body("Amigos" if b.screen=="friends" else "Intercambio")
-	if body==null:return
-	button(body,"Recargar",b.social_ui.reload,b.social.busy)
+	if not b.account.signed_in():b.screen="account";account();return
+	var body=page("Amigos" if b.screen=="friends" else "Intercambio",b.social_ui.back)
+	if not b.social.pending.is_empty():button(body,"Reintentar",b.social_ui.retry,b.social.busy)
 	if b.social.status!="":text(body,b.social.status,16)
 	if not b.social.loaded:text(body,"Conectando con tus amigos…");return
 	if b.screen=="friends":b.social_ui.render_friends(body)
-	else:b.social_ui.render_trades(body)
+	elif b.social.room().get("active",false):
+		b.social_ui.rooms.render_room(body,b.social.room())
+	else:
+		if b.social_ui.completed_notice!="":text(body,"Intercambio completado",21,true)
+		text(body,"Elige un amigo para intercambiar.",18,true)
+		for peer in b.social.friends():
+			var row=b.box(sheet(body),false,12)
+			row.add_child(b.profiles.avatar(str(peer.get("avatar_code","")),58))
+			var name=text(row,str(peer.get("name","Jugador")),20)
+			name.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			var invite=button(row,"Invitar",b.social_ui.rooms.invite.bind(peer),b.social_ui.locked(),true)
+			invite.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+			invite.set_meta("trade_invite_friend",peer.id)
+		if b.social.friends().is_empty():text(body,"Añade un amigo para abrir tu primera sala.",16,true)
+		space(body,15,true)
+		route(body,"Amigos",b.social_ui.open_friends,"♙")
 	b.social_ui.present_received.call_deferred()
 
 func builder():
 	var db=b.deck_builder
 	if db.owner!=b.account.player_id() or db.editing.is_empty():db.close();return
 	var body=page("Crear mazo" if str(db.editing.id).is_empty() else "Editar mazo",db.leave)
-	db.counters.clear()
-	text(body,"Nombre del mazo",16)
-	var name_field=LineEdit.new();name_field.custom_minimum_size.y=48;name_field.text=str(db.editing.nombre);name_field.max_length=48;name_field.text_changed.connect(func(value):db.editing.nombre=value;db.refresh_validity());body.add_child(name_field)
-	var cover=b.box(body,false,12);cover.add_child(b.deck_cover(db.editing,52,70));button(cover,"Elegir diseño",db.open_design_picker,db.locked())
-	db.total_label=text(body,"",20,true)
-	text(body,"40 cartas para jugar · 3 copias por carta · 1 por Singular",14,true)
-	var search=LineEdit.new();search.custom_minimum_size.y=48;search.text=db.query;search.placeholder_text="Buscar por nombre o número";body.add_child(search)
+	var top=b.box(body,false,8)
+	var identity=b.box(top,true,4)
+	b.fill(identity)
+	text(identity,"Nombre del mazo",15)
+	var field=LineEdit.new()
+	field.custom_minimum_size.y=46
+	field.text=str(db.editing.nombre)
+	field.max_length=48
+	field.editable=not db.locked()
+	field.text_changed.connect(func(value):db.editing.nombre=value;db.refresh_validity())
+	identity.add_child(field)
+	top.add_child(b.deck_cover(db.editing,48,66))
+	var design=compact(button(top,"Elegir diseño",db.open_design_picker,db.locked(),true),46,14)
+	design.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	design.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	text(body,"40 cartas · 3 copias por carta · 1 por Singular\nRecursos sin límite de copias",14)
+	var filters=b.box(body,false,6)
+	var search=LineEdit.new()
+	search.custom_minimum_size.y=46
+	search.text=db.query
+	search.placeholder_text="Buscar por nombre o número"
+	search.set_meta("mobile_search",true)
+	b.fill(search)
+	filters.add_child(search)
+	var category=OptionButton.new()
+	for item in ["Todas","Aliado","Recurso","Objeto","Evento","Dominio","Promocionales"]:
+		category.add_item(item)
+		if db.category==item:category.select(category.item_count-1)
+	category.add_theme_font_size_override("font_size",14)
+	filters.add_child(category)
 	var tabs=b.box(body,false,6)
-	button(tabs,"Cartas disponibles",set_builder_tab.bind("library"),false,builder_tab=="library")
-	button(tabs,"Tu mazo",set_builder_tab.bind("selected"),false,builder_tab=="selected")
-	var grid=GridContainer.new();grid.columns=3;grid.add_theme_constant_override("h_separation",8);grid.add_theme_constant_override("v_separation",12);body.add_child(grid)
-	db.selected_list=b.box(body,true,5);db.selected_list.visible=false
+	compact(button(tabs,"Cartas disponibles",set_builder_tab.bind("library"),false,builder_tab=="library"),44,15)
+	builder_counts=compact(button(tabs,"Tu mazo",set_builder_tab.bind("selected"),false,builder_tab=="selected"),44,15)
+	builder_grid=tiles(body,4,6)
+	builder_empty=text(body,"",17,true)
+	db.selected_list=b.box(body,true,0)
+	db.selected_list.hide()
+	var footer=b.box(sheet(page_root,9),true,5)
+	db.total_label=text(footer,"",15,true)
+	db.total_label.hide()
+	db.hint_label=text(footer,"",14,true)
+	var actions=b.box(footer,false,8)
+	db.draft_button=compact(button(actions,"Guardar borrador",db.save.bind(true)),48,16)
+	db.save_button=compact(button(actions,"Guardar y usar",db.save.bind(false),false,true),48,16)
+	search.text_changed.connect(func(value):db.query=value;filter_editor())
+	search.text_submitted.connect(func(_value):search.release_focus())
+	category.item_selected.connect(func(index):db.category=category.get_item_text(index);filter_editor())
+	db.counters.clear()
 	var codes=b.collection.cards.keys()
 	codes.sort()
 	for code in codes:
 		if not b.game.catalog.has(code) or int(b.collection.cards[code])<=0:continue
-		if builder_tab=="selected" and db.quantity(code)<=0:continue
-		if not db.query.strip_edges().is_empty() and not (str(code)+" "+str(b.game.catalog[code].nombre)).to_lower().contains(db.query.strip_edges().to_lower()):continue
-		var slot=b.box(grid,true,4)
-		var picture=b.button("",b.catalog_detail.bind(code));picture.custom_minimum_size=Vector2(130,150);picture.add_child(b.catalog_image(code,108,148));slot.add_child(picture)
-		text(slot,b.game.catalog[code].nombre,14,true)
-		text(slot,"Tienes %d · Máx. %d" % [int(b.collection.cards[code]),db.maximum(code)],12,true)
-		var controls=b.box(slot,false,3)
-		var minus=button(controls,"−",db.change.bind(code,-1))
-		var amount=text(controls,str(db.quantity(code)),17,true)
-		var plus=button(controls,"+",db.change.bind(code,1))
-		db.counters[code]={"amount":amount,"minus":minus,"plus":plus}
-	db.hint_label=text(body,"",15)
-	db.save_button=button(body,"Guardar y usar",db.save.bind(false),false,true)
-	db.draft_button=button(body,"Guardar borrador",db.save.bind(true))
-	search.text_changed.connect(func(value):db.query=value)
-	search.text_submitted.connect(func(_value):b.render())
-	button(body,"Aplicar búsqueda",b.render)
+		var tile=sheet(builder_grid,3)
+		tile.set_meta("builder_card",code)
+		var slot=b.box(tile,true,3)
+		var picture=b.button("",b.catalog_detail.bind(code))
+		picture.custom_minimum_size=Vector2(88,116)
+		var art=b.catalog_image(code,84,116)
+		picture.add_child(art)
+		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		slot.add_child(picture)
+		var name=emphasize(text(slot,b.game.catalog[code].nombre,13,true))
+		name.max_lines_visible=2
+		name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		var owned=text(slot,"",12,true)
+		var controls=b.box(slot,false,1)
+		var minus=compact(button(controls,"−",edit_quantity.bind(code,-1)),42,19)
+		var amount=text(controls,str(db.quantity(code)),14,true)
+		amount.custom_minimum_size.x=19
+		amount.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+		var plus=compact(button(controls,"+",edit_quantity.bind(code,1)),42,19)
+		db.counters[code]={"amount":amount,"minus":minus,"plus":plus,"owned":owned}
+	filter_editor()
+
+func edit_quantity(code,delta):
+	b.deck_builder.change(code,delta)
+	filter_editor()
+
+func filter_editor():
+	var db=b.deck_builder
+	var query=db.query.strip_edges().to_lower()
+	var visible_count=0
+	for tile in builder_grid.get_children():
+		var code=tile.get_meta("builder_card")
+		var definition=b.game.catalog[code]
+		var matches=db.category=="Todas" or definition.clase==db.category or (db.category=="Promocionales" and definition.get("subcoleccion","")=="promocionales")
+		tile.visible=matches and (builder_tab=="library" or db.quantity(code)>0) and (query.is_empty() or (str(code)+" "+definition.nombre).to_lower().contains(query))
+		if tile.visible:visible_count+=1
+		db.counters[code].owned.text="%d disp. · máx. %d"%[int(b.collection.cards[code]),db.maximum(code)]
+	builder_empty.visible=visible_count==0
+	builder_empty.text="Agrega cartas desde Cartas disponibles." if builder_tab=="selected" and db.total()==0 else "No hay cartas para este filtro."
+	builder_counts.text="Tu mazo · %d/40"%db.total()
 	db.refresh_validity()
+	db.hint_label.visible=not db.hint_label.text.is_empty()
 
 func set_builder_tab(value):builder_tab=value;b.render()
 
 func popup(title, kind = "detail", tall = false):
 	var center=b.overlay(kind);var shade=center.get_parent()
-	var panel=b.panel(center)
+	var panel=sheet(center,14)
 	panel.custom_minimum_size.x=minf(440,b.get_viewport_rect().size.x-24)
 	var outer=b.box(panel,true,12)
-	text(outer,title,24,true)
+	text(outer,title,22,true)
 	var body=outer
 	if tall:
 		var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(0,minf(650,b.get_viewport_rect().size.y-180));scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;outer.add_child(scroll)
@@ -480,7 +873,7 @@ func detail(code, uid = -1):
 	if not b.game.catalog.has(code):return
 	var d=b.game.catalog[code]
 	var body=popup(d.nombre+" · "+str(code),"detail" if uid==-1 else "inspection_detail",true)
-	var center=CenterContainer.new();body.add_child(center);center.add_child(b.catalog_image(code,235,330))
+	var center=CenterContainer.new();body.add_child(center);center.add_child(b.catalog_image(code,280,384))
 	text(body,d.clase+(" · Coste %d" % int(d.coste) if d.clase!="Recurso" else ""),18,true)
 	if d.clase=="Aliado":text(body,"Fuerza %d" % (b.game.force(uid) if uid!=-1 else int(d.fuerza)),18,true)
 	text(body,str(d.get("texto_juego",d.get("texto_impreso",""))),18)
@@ -492,9 +885,10 @@ func preview_deck(deck):
 	var total=0
 	for entry in deck.cartas:total+=int(entry.cantidad)
 	var body=popup(str(deck.nombre)+" · %d cartas" % total,"detail",true)
-	var grid=GridContainer.new();grid.columns=3;grid.add_theme_constant_override("h_separation",12);grid.add_theme_constant_override("v_separation",10);body.add_child(grid)
+	var grid=tiles(body,3,12)
 	var entries=deck.cartas.duplicate(true);entries.sort_custom(func(a,c):return str(a.codigo)<str(c.codigo))
 	for entry in entries:card_tile(grid,entry.codigo,int(entry.cantidad),116,true)
+	text(body,"Guardar un mazo no consume cartas de tu colección.",15,true)
 
 func choice():
 	var pending=b.game.pending
@@ -515,16 +909,21 @@ func fit_tree(node, width):
 	if node is Control:
 		if node.custom_minimum_size.x>width:node.custom_minimum_size.x=width
 		if node is Label:
-			node.autowrap_mode=TextServer.AUTOWRAP_OFF if node.get_meta("mobile_no_wrap",false) else TextServer.AUTOWRAP_WORD_SMART
+			node.autowrap_mode=TextServer.AUTOWRAP_OFF if node.get_meta("mobile_no_wrap",false) or (node.get_parent() is HBoxContainer and not node.size_flags_horizontal & Control.SIZE_EXPAND) else TextServer.AUTOWRAP_WORD_SMART
 			node.text=node.text.replace(String.chr(26)," / ").replace("→"," a ").replace("doble clic","pulsación larga")
 			if node.get_theme_font_size("font_size")>26:node.add_theme_font_size_override("font_size",26)
 		if node is Button:
 			if node.get_combined_minimum_size().x>width:node.clip_text=true
 			node.tooltip_text=node.text if node.tooltip_text.is_empty() else node.tooltip_text
+		if node is LineEdit and b.dark_theme:
+			node.add_theme_stylebox_override("normal",b.panel_style())
+			node.add_theme_stylebox_override("read_only",b.panel_style())
+		if node is PanelContainer:
+			child_width=maxf(40,width-node.get_theme_stylebox("panel").get_minimum_size().x)
 		if node is ScrollContainer:
 			node.scroll_deadzone=24
 			if not node.has_meta("allow_horizontal_scroll"):node.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		if node is GridContainer:
+		if node is GridContainer and not node.has_meta("reference_grid"):
 			var largest=0.0
 			for child in node.get_children():
 				if child is Control:largest=maxf(largest,child.custom_minimum_size.x)
@@ -540,7 +939,30 @@ func fit_tree(node, width):
 func fit_overlays():
 	if not b.mobile_layout:return
 	for shade in b.overlay_shades:
-		if is_instance_valid(shade):fit_tree(shade,minf(440,b.get_viewport_rect().size.x-24))
+		if not is_instance_valid(shade):continue
+		shade.color=Color(0.04,0.03,0.02,0.58)
+		fit_tree(shade,minf(440,b.get_viewport_rect().size.x-24))
+		for node in b.interface_nodes(shade):
+			if node is Button and not node.has_meta("interface_close"):
+				node.custom_minimum_size.y=maxf(44,node.custom_minimum_size.y)
+			if node is Label and node.get_theme_font_size("font_size")>=22:emphasize(node)
+			if node is Button and node.text=="Volver · Esc":node.text="Volver"
+			if node is Button and node.has_meta("visual_theme"):
+				node.alignment=HORIZONTAL_ALIGNMENT_LEFT
+				node.custom_minimum_size.y=55
+				for i in range(2):
+					if node.has_node("Swatch%d"%i):continue
+					var swatch=Panel.new()
+					swatch.name="Swatch%d"%i
+					swatch.mouse_filter=Control.MOUSE_FILTER_IGNORE
+					var colors=["fffaf0","ffde85"] if node.get_meta("visual_theme")=="light" else ["292d30","685b45"]
+					swatch.add_theme_stylebox_override("panel",b.visual_theme.flat(Color(colors[i]),b.BORDER,4))
+					node.add_child(swatch)
+					swatch.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+					swatch.offset_left=-68+i*28
+					swatch.offset_right=-45+i*28
+					swatch.offset_top=-12
+					swatch.offset_bottom=12
 
 func table():
 	preload("res://mobile_table.gd").new(b).render()

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Shared layout; reward eligibility and delivery remain server-owned.
 static func render(b,parent,model,action):
+	if b.mobile_layout:return b.mobile.mission_row(parent,model,action)
 	var holder=b.panel(parent);holder.set_meta("mission_card",true)
 	var claimed=bool(model.get("claimed",false));holder.modulate.a=0.60 if claimed else 1.0
 	if claimed:holder.set_meta("completed_mission_dimmed",true)
