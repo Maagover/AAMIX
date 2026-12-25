@@ -152,8 +152,18 @@ func merged_decks(base_decks, custom_decks):
 	return result
 
 func load_inventory():
+	if busy or account == null or not account.signed_in(): return false
+	var owner = account.player_id()
+	var epoch = generation
 	var ok = await sync_events()
-	if ok and not restos_welcome_claimed: ok = await ensure_economy()
+	if epoch != generation or owner != account.player_id(): return false
+	# A failed event refresh must not hide the player's read-only inventory.
+	# Never retry a purchase, reward or match request automatically.
+	if not ok and not busy and not account.busy and last_http_code not in [401,403,429]:
+		ok = await request("aamix_inventory", {})
+	if not ok or epoch != generation or owner != account.player_id(): return false
+	if not restos_welcome_claimed: ok = await ensure_economy()
+	if epoch != generation or owner != account.player_id(): return false
 	if ok and not welcome_pack.get("claimed",false): ok = await claim_welcome_pack()
 	return ok
 
@@ -269,7 +279,7 @@ func normalize_challenges(value):
 		if stage < 1 or stage > expected.size() or seen.has(stage): continue
 		if str(entry.get("deck_id", "")) != expected[stage - 1]: continue
 		result.append({"stage":stage,"deck_id":expected[stage - 1],"title":str(entry.get("title", "")),"reward_packs":maxi(0,int(entry.get("reward_packs", 0))),"unlocked":entry.get("unlocked",false) == true,"completed":entry.get("completed",false) == true,"reward_claimed":entry.get("reward_claimed",false) == true})
-		result.back()["missions"]=entry.get("missions",[]).duplicate(true)
+		result.back()["missions"]=entry.missions.duplicate(true) if entry.get("missions") is Array else []
 		seen[stage] = true
 	result.sort_custom(func(a,b): return a.stage < b.stage)
 	return result
@@ -293,6 +303,21 @@ func request_id():
 	var value = bytes.hex_encode()
 	return "%s-%s-%s-%s-%s" % [value.substr(0,8),value.substr(8,4),value.substr(12,4),value.substr(16,4),value.substr(20,12)]
 
+func inventory_reply(endpoint, body):
+	var url = account.service_url + "/rest/v1/rpc/" + endpoint
+	var payload = JSON.stringify(body)
+	if OS.has_feature("web"):
+		var transport = JavaScriptBridge.get_interface("aamixTransport")
+		if transport != null:
+			var result = transport.request(url,account.publishable_key,account.access_token,payload)
+			if result == null: return []
+			while not result.done: await get_tree().process_frame
+			if int(result.status) == 0: return []
+			return [HTTPRequest.RESULT_SUCCESS,int(result.status),[],str(result.text).to_utf8_buffer()]
+	var headers = PackedStringArray(["Content-Type: application/json", "apikey: " + account.publishable_key, "Authorization: Bearer " + account.access_token])
+	if http.request(url, headers, HTTPClient.METHOD_POST, payload) != OK: return []
+	return await http.request_completed
+
 func request(endpoint, body):
 	if busy or account == null or not account.signed_in(): return false
 	last_error_code = ""
@@ -304,18 +329,15 @@ func request(endpoint, body):
 	var request_owner = account.player_id()
 	var request_generation = generation
 	busy = true
-	status = "Cargando tus cartas…" if endpoint == "aamix_inventory" else "Confirmando en el servicio…"
+	status = "Cargando tus cartas…" if endpoint in ["aamix_inventory","aamix_events_sync"] else "Confirmando en el servicio…"
 	changed.emit()
-	var headers = PackedStringArray(["Content-Type: application/json", "apikey: " + account.publishable_key, "Authorization: Bearer " + account.access_token])
-	var error = http.request(account.service_url + "/rest/v1/rpc/" + endpoint, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
-	var reply = []
-	if error == OK: reply = await http.request_completed
+	var reply = await inventory_reply(endpoint,body)
 	busy = false
 	if request_generation != generation or request_owner != account.player_id():
 		changed.emit()
 		return false
 	last_http_code = int(reply[1]) if reply.size() > 1 else 0
-	if error != OK or reply[0] != HTTPRequest.RESULT_SUCCESS:
+	if reply.size() < 4 or reply[0] != HTTPRequest.RESULT_SUCCESS:
 		return fail("No pudimos confirmar la respuesta. Usa el icono de recarga o reintenta: las recompensas no se duplican.")
 	var code = int(reply[1])
 	if code < 200 or code >= 300:
@@ -332,9 +354,9 @@ func request(endpoint, body):
 		messages.merge({"AAMIX_AVATAR_LOCKED":"Completa su misión histórica o canjea el código correspondiente para desbloquear esta foto.","AAMIX_MISSION_INCOMPLETE":"Alcanza el objetivo de esta misión antes de reclamar su recompensa."},true)
 		return fail(messages.get(last_error_code,"No pudimos completar la solicitud. Revisa la conexión y usa el icono de recarga."))
 	var data = JSON.parse_string(reply[3].get_string_from_utf8())
-	if not data is Dictionary or data.get("user_id", "") != request_owner or not data.get("collection") is Dictionary or not data.get("decks") is Array:
-		return fail("El servicio devolvió una respuesta inesperada. Usa el icono de recarga.")
-	apply_social_inventory(data, false)
+	if data is Array and data.size() == 1: data = data[0]
+	if not apply_social_inventory(data, false):
+		return fail("No se pudo validar la colección de esta cuenta. Vuelve a cargar tus datos.")
 	var statuses = {"aamix_inventory":"","aamix_enter_challenge":"","aamix_claim_welcome_pack":"","aamix_claim_restos_welcome":"","aamix_purchase_card":"¡Carta añadida a Mi Colección!","aamix_set_avatar":"Foto guardada.","aamix_redeem_code":redemption_message(data),"aamix_begin_match":"","aamix_begin_challenge_match":"","aamix_finish_match":"","aamix_claim_daily_mission":mission_reward_message(data),"aamix_claim_mission":mission_reward_message(data),"aamix_open_pack":"","aamix_open_normal_pack":"","aamix_acknowledge_opening":"Tus nuevas cartas están en Mi Colección."}
 	statuses["aamix_events_sync"] = ""
 	statuses["aamix_claim_event_mission"] = "Esta recompensa ya está guardada." if data.get("already_claimed", false) else "¡Recompensa del evento recibida!"
@@ -391,8 +413,8 @@ func apply_social_inventory(data, notify = true):
 	available_custom_covers = normalize_available_covers(data.get("available_custom_covers"))
 	apply_events(data)
 	gift = data.get("gift")
-	welcome_pack = data.get("welcome_pack", {"claimed":gift != null})
-	profile = data.get("profile", {"avatar_code":""})
+	welcome_pack = data.welcome_pack if data.get("welcome_pack") is Dictionary else {"claimed":gift != null}
+	profile = data.profile if data.get("profile") is Dictionary else {"avatar_code":""}
 	available_avatar_codes = data.get("available_avatar_codes",[]).duplicate() if data.get("available_avatar_codes") is Array else []
 	achievement_notifications = data.get("achievement_notifications",[]).duplicate(true) if data.get("achievement_notifications") is Array else []
 	packs = int(data.get("packs", 0))

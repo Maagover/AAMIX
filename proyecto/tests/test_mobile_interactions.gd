@@ -1,4 +1,16 @@
 extends SceneTree
+class InventoryStub:
+	extends "res://collection.gd"
+	var calls=[]
+	var snapshot={}
+	var denied=false
+	func inventory_reply(endpoint, _body):
+		calls.append(endpoint)
+		await get_tree().process_frame
+		if denied:return [HTTPRequest.RESULT_SUCCESS,401,[],"{}".to_utf8_buffer()]
+		if endpoint=="aamix_events_sync":return []
+		return [HTTPRequest.RESULT_SUCCESS,200,[],JSON.stringify([snapshot]).to_utf8_buffer()]
+
 var b
 var checks=0
 var failures=[]
@@ -49,11 +61,54 @@ func run():
 	await icon("Inicio");check(b.screen=="home","Home control returns to home")
 	await touch("Partida individual");check(b.screen=="single","ScreenTouch reaches the button with finger jitter")
 	await icon("Inicio")
-	await screen("account");await click("Crear cuenta");check(b.account_register,"Registration tab selects registration")
+	b.guest=false
+	await screen("intro");await touch("Iniciar sesión");check(b.screen=="account","Sign-in opens account form")
+	await icon("Inicio");check(b.screen=="intro","Home on signed-out account returns to sign-in options")
+	await touch("Iniciar sesión");await click("Crear cuenta");check(b.account_register,"Registration tab selects registration")
 	check(nodes().any(func(n):return n is LineEdit and n.get_meta("account_field","")=="account_password" and n.secret and n.max_length==128),"Password field is masked and accepts full passwords")
 	check(find_button("Enviar código")==null,"OTP request is absent from mobile account")
 	b.account.user={"id":identity,"email":"qa@example.invalid","user_metadata":{"display_name":"Prueba local"}};b.account.access_token="offline-ui-fixture";b.account.expires_at=Time.get_unix_time_from_system()+3600
 	b.session_owner=identity;b.guest=false;b.collection.owner_id=identity;b.collection.loaded=true;b.collection.gift={"deck_id":"kajido"};b.collection.decks=b.game.decklists.duplicate(true);b.collection.set_process(false);b.collection.busy=true;b.social.busy=true
+	var sample={"user_id":identity,"collection":{"0101":1},"decks":b.game.decklists.duplicate(true),"gift":{"deck_id":"kajido"},"welcome_pack":{"claimed":true},"restos_welcome_claimed":true,"available_avatar_codes":["0101","0102"],"profile":{"avatar_code":"0101"},"missions":[{"id":"play_one","progress":0},{"id":"play_ten","progress":3}],"challenges":[{"stage":1,"deck_id":"papito","unlocked":true,"missions":[]}]}
+	var stub=InventoryStub.new()
+	b.add_child(stub)
+	stub.account=b.account
+	stub.snapshot=sample
+	check(await stub.load_inventory(),"Read inventory if event sync is unavailable")
+	check(stub.calls==["aamix_events_sync","aamix_inventory"],"Read-only fallback does not repeat a grant")
+	check(stub.missions.size()==2 and stub.available_avatar_codes.size()==2 and stub.profile.avatar_code=="0101","Profile and missions load from the same response")
+	stub.denied=true;stub.calls.clear()
+	check(not await stub.load_inventory() and stub.calls==["aamix_events_sync"],"Do not retry unauthorized requests")
+	stub.free()
+	b.collection.busy=false;b.collection.loaded=false;b.collection.status="Error de conexión"
+	await screen("home")
+	check(find_button("Reintentar carga")!=null,"A failed sync exposes a retry control")
+	await touch("Partida individual")
+	await touch("Partida aleatoria")
+	check(not b.overlay_shades.is_empty(),"A failed sync explains why deck selection is blocked")
+	if not b.overlay_shades.is_empty():b.close_overlay(b.overlay_shades.back())
+	check(b.collection.apply_social_inventory(sample),"Apply an authenticated account snapshot")
+	check(not b.collection.apply_social_inventory({"user_id":"someone-else","collection":{},"decks":[]}),"Reject another player's data")
+	await frames()
+	await touch("Desafío AAMIX")
+	check(b.screen=="challenges" and find_button("Jugar nivel")!=null,"Challenge displays the unlocked level")
+	await touch("Jugar nivel")
+	check(b.screen=="decks","Choose a challenge deck")
+	await click("Elegir")
+	check(b.screen=="versus","Deck selection opens the correct opponent")
+	await icon("Volver");check(b.screen=="decks","Back from preparation returns to the deck list")
+	await icon("Volver");check(b.screen=="challenges","Back from a challenge deck returns to the level")
+	await icon("Inicio");await icon("Mi cuenta")
+	check(b.screen=="account" and b.profiles.current_code()=="0101","Profile reflects saved photo")
+	await touch("Elegir foto de perfil")
+	check(b.profiles.choices.size()==2,"Photo choices open on tap")
+	await click("Cancelar")
+	b.collection.busy=true
+	await screen("home");await touch("Misiones")
+	check(nodes().any(func(n):return n.get_meta("mission_row","")=="play_one"),"Daily missions show real rows")
+	await touch("Históricas")
+	check(nodes().any(func(n):return n.get_meta("mission_row","")=="play_ten"),"Lifetime missions show real rows")
+	b.rewards.mission_tab="daily"
 	for code in b.game.catalog:b.collection.cards[code]=3
 	await screen("home");await icon("Amigos");check(b.screen=="friends","Friends icon opens friends")
 	await screen("home");await icon("Tienda");check(b.screen=="shop","Shop icon opens shop")

@@ -67,6 +67,38 @@
   </section>
   <script src="$GODOT_URL"></script>
   <script>
+    // The browser handles HTTP compression and streaming. Only the calling
+    // game instance keeps the result. Never cache session or inventory data.
+    window.aamixTransport = Object.freeze({
+      request(url, key, token, body) {
+        const result = {done:false, status:0, text:''};
+        const controller = new AbortController();
+        const timer = setTimeout(()=>controller.abort(), 20000);
+        (async()=>{
+          try {
+            const response = await fetch(url, {
+              method:'POST', credentials:'omit', redirect:'error', cache:'no-store',
+              signal:controller.signal,
+              headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+token},
+              body
+            });
+            const reader = response.body.getReader(), decoder = new TextDecoder();
+            let bytes=0, text='';
+            for (;;) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              bytes += chunk.value.byteLength;
+              if (bytes > 1048576) { controller.abort(); return; }
+              text += decoder.decode(chunk.value,{stream:true});
+            }
+            result.text = text + decoder.decode();
+            result.status = response.status;
+          } catch { result.status = 0; }
+          finally { clearTimeout(timer); result.done = true; }
+        })();
+        return result;
+      }
+    });
     const config = $GODOT_CONFIG;
     const byId=id=>document.getElementById(id);
     const canvas=byId('canvas'), frame=byId('frame'), stage=byId('stage'), bar=byId('bar');

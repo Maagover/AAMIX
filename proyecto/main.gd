@@ -1980,14 +1980,24 @@ func open_challenges():
 		screen = "challenges"
 		render()
 		return
-	if collection.busy or welcome_loading: return
+	if collection.busy or welcome_loading:
+		if mobile_layout: mobile.wait_for_inventory()
+		return
+	var owner = account.player_id()
+	var origin = screen
 	if not collection.loaded:
-		if not await collection.load_inventory(): return
+		var ok = await collection.load_inventory()
+		if screen != origin or owner != account.player_id(): return
+		if not ok:
+			if mobile_layout: mobile.wait_for_inventory()
+			return
 	if collection.gift == null:
-		if not await collection.enter_challenge(): return
-		screen = "gift"
-	else:
-		screen = "challenges"
+		var entered = await collection.enter_challenge()
+		if screen != origin or owner != account.player_id(): return
+		if not entered:
+			if mobile_layout: mobile.wait_for_inventory()
+			return
+	screen = "gift" if collection.gift == null else "challenges"
 	render()
 
 func rematch():
@@ -2109,7 +2119,7 @@ func collection_changed():
 	if rewards != null: rewards.inventory_changed()
 	var gift_received = collection.loaded and collection.gift != null and screen == "gift"
 	if gift_received: screen = "challenges"
-	if screen in ["home","cards","deck_builder","gift","decks","single","challenges","gift_code","missions","event","packs","shop","versus"]: render()
+	if screen in ["home","cards","deck_builder","gift","decks","single","challenges","gift_code","missions","event","packs","shop","versus"] or (mobile_layout and screen=="account" and account.signed_in() and not account.password_recovery and overlay_shades.is_empty()): render()
 	if collection.loaded and collection.last_reply.get("welcome_awarded",false) and not welcome_notified.has(collection.owner_id):
 		welcome_notified[collection.owner_id]=true
 		show_welcome_pack.call_deferred(collection.owner_id)
@@ -2168,7 +2178,9 @@ func can_enter_play():
 	if not account.signed_in():
 		open_account()
 		return false
-	if not collection.loaded: return false
+	if not collection.loaded:
+		if mobile_layout: mobile.wait_for_inventory()
+		return false
 	if play_decks().is_empty():
 		show_notice("Tus mazos","Guarda un mazo listo para jugar o entra al Desafío AAMIX para elegir tu primer mazo de regalo.")
 		return false
@@ -2298,7 +2310,7 @@ func go_home():
 	presenting = false
 	moving_uids.clear()
 	visual_counts.clear()
-	screen = "home" if guest or account.signed_in() else "account"
+	screen = "home" if guest or account.signed_in() else ("intro" if mobile_layout else "account")
 	render()
 
 func exit_game():
