@@ -151,7 +151,8 @@ func run():
 		if n.card_owner==b.human and not n.get_meta("card_surface",false):zones[n.zone]=n.get_global_rect()
 	check(zones.resources.end.x<zones.defense.position.x and zones.resources.size.x>zones.deck.size.x,"Large reserve stays left of defense")
 	check(zones.paid.end.y<=zones.deck.position.y and zones.deck.end.y<=zones.resources.position.y,"Paid cards above deck above reserve")
-	check(zones.burned.end.x<=zones.hand.position.x and zones.graveyard.position.x>=zones.hand.end.x,"Burned pile and graveyard flank the hand")
+	check(zones.graveyard.end.x<=zones.hand.position.x and zones.burned.position.x>=zones.hand.end.x,"Graveyard left of hand, burned pile on right")
+	check(zones.resources.end.y<=zones.graveyard.position.y and zones.resources.position.x<zones.graveyard.get_center().x and zones.resources.end.x>zones.graveyard.get_center().x,"Reserve is above the graveyard")
 	var ally=b.game.spawn("0102",b.human)
 	var item=b.game.spawn("0123",b.human)
 	b.game.instances[ally].object=item

@@ -49,14 +49,14 @@ func render():
 	var word=b.mobile.emphasize(b.centered_label("DOMINIO",25,Color("fff0d3")));domain.add_child(word)
 	if b.game.domain_uid!=-1:word.hide();domain.add_child(b.image_card(b.game.domain_uid,54,74))
 	b.attach_indicator(domain)
-	# Payment, draw pile and reserve stay on the left above the burned pile.
+	# Payment, draw pile and reserve stay on the left above the graveyard.
 	pile("paid",b.human,Rect2(29,840,112,130),true)
 	pile("deck",b.human,Rect2(49,981,72,98),true)
 	pile("resources",b.human,Rect2(16,1090,138,146),true)
 	lane(b.human,"attack","TU\nATAQUE",Rect2(169,840,732,192))
 	lane(b.human,"defense","TU\nDEFENSA",Rect2(169,1044,732,192))
-	pile("burned",b.human,Rect2(15,1284,112,145),true)
-	pile("graveyard",b.human,Rect2(789,1284,112,145),true)
+	pile("graveyard",b.human,Rect2(15,1284,112,145),true)
+	pile("burned",b.human,Rect2(789,1284,112,145),true)
 	var hand=b.zone(stage,"hand",b.human);hand.position=Vector2(137,1247);hand.size=Vector2(642,235);hand.add_theme_stylebox_override("panel",b.card_style())
 	var hand_content=Control.new();hand_content.mouse_filter=Control.MOUSE_FILTER_PASS;hand.add_child(hand_content)
 	var cards=b.game.players[b.human].hand;var spacing=minf(102,494.0/maxi(1,cards.size()-1));var total=148+spacing*(cards.size()-1)
