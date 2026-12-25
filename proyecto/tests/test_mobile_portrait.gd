@@ -33,6 +33,14 @@ func screenshot(name):
 	if DisplayServer.get_name()=="headless":return
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("res://tests/qa_portrait_"+name+".png")
+func drag_pack(view,offset,delta,hold=false):
+	var start=view.get_global_transform()*offset
+	var motion=InputEventMouseMotion.new();motion.position=start;root.push_input(motion,true)
+	var event=InputEventMouseButton.new();event.button_index=MOUSE_BUTTON_LEFT;event.position=start;event.pressed=true;root.push_input(event,true)
+	if hold:view.started_at-=300
+	motion=InputEventMouseMotion.new();motion.position=start+delta;motion.relative=delta;motion.button_mask=MOUSE_BUTTON_MASK_LEFT;root.push_input(motion,true)
+	if hold:check(view.rotating and view.current.texture==b.asset_texture("dorso.jpg"),"Hold and drag rotates to the back")
+	event=InputEventMouseButton.new();event.button_index=MOUSE_BUTTON_LEFT;event.position=start+delta;event.pressed=false;root.push_input(event,true)
 func run():
 	root.size=Vector2i(480,854);root.content_scale_size=Vector2i(480,854)
 	b=load("res://main.tscn").instantiate();root.add_child(b)
@@ -63,14 +71,57 @@ func run():
 	b.collection.missions.append({"id":"long","title":"Gana 50 partidas","scope":"lifetime","target":50,"progress":15,"reward_kind":"tc_pack","reward_amount":5,"claimed":false})
 	await render_screen("missions")
 	await render_screen("event")
+	b.collection.cards.erase("01f");b.collection.cards.erase("0101")
+	b.cards_tab="collection";await render_screen("cards")
+	var slots=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("mobile_catalog_card"))
+	check(not slots.any(func(n):return n.get_meta("mobile_catalog_card")=="01f"),"No slot for a secret card until unlocked")
+	var missing=slots.filter(func(n):return n.get_meta("mobile_catalog_card")=="0101")
+	check(missing.size()==1,"Ordinary missing cards keep a slot")
+	if not missing.is_empty():
+		missing[0].pressed.emit();await frames()
+		check(b.interface_nodes(b.modal_layer).any(func(n):return n is Label and n.text=="?"),"Unknown card detail shows a question mark")
+		await overlay_fits("unknown card")
+	for slot in slots:
+		check(slot.get_parent().get_parent().alignment==BoxContainer.ALIGNMENT_CENTER,"Collection rows are centered")
+	b.collection.cards["01f"]=1;b.collection.cards["0101"]=3
+	await render_screen("cards")
+	check(b.interface_nodes(b.mobile.page_root).any(func(n):return n.get_meta("mobile_catalog_card","")=="01f"),"Owned secret appears")
+	b.collection.challenges.append({"stage":2,"unlocked":false,"completed":false,"missions":[]})
+	b.challenge_page=1
+	await render_screen("challenges")
+	check(b.interface_nodes(b.mobile.page_root).any(func(n):return n.get_meta("locked_challenge",0)==2),"Lock on unavailable challenge")
+	b.challenge_page=0
+	await render_screen("packs")
+	b.mobile.prepare_pack("tc");await frames()
+	var preview=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))[0]
+	for connection in preview.torn.get_connections():preview.torn.disconnect(connection.callable)
+	var tears=[0]
+	preview.torn.connect(func():tears[0]+=1)
+	var seam=preview.packet_origin+Vector2(55,70)
+	drag_pack(preview,seam,Vector2.ZERO)
+	drag_pack(preview,seam+Vector2(0,165),Vector2(190,0))
+	drag_pack(preview,seam,Vector2(24,0))
+	check(preview.sealed and not preview.torn_once and tears[0]==0,"Taps, short or off-seam motions keep the wrapper intact")
+	drag_pack(preview,seam,Vector2(190,0))
+	await create_timer(.7).timeout
+	check(tears[0]==1 and b.collection.packs==3,"One tear submits only one request to a stub")
+	b.mobile.cancel_pack();await frames()
 	b.collection.pending_opening={"kind":"tc","pack_count":1,"opening_id":"local","cards":["0101","0102","0103","0104","0105"]}
 	await render_screen("packs")
 	var reveal=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))
 	check(reveal.size()==1 and reveal[0].size.x<=452,"Pack reveal fits width")
-	check(b.interface_nodes(b.mobile.page_root).any(func(n):return n is Button and n.text=="Abrir sobre" and b.control_on_screen(n)),"Touch alternative to opening swipe is visible")
+	check(not b.interface_nodes(b.mobile.page_root).any(func(n):return n is Button and n.text in ["Abrir sobre","Continuar"] and n.is_visible_in_tree()),"Sealed packs cannot be opened with a button")
 	b.rewards.reveal_open=true
 	await render_screen("packs")
 	check(b.interface_nodes(b.mobile.page_root).any(func(n):return n is Button and n.text=="Continuar" and b.control_on_screen(n)),"Card reveal can advance by tap")
+	var opened=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))[0]
+	var middle=opened.origin+Vector2(148,201)
+	drag_pack(opened,middle,Vector2(132,0),true)
+	await create_timer(.35).timeout
+	check(opened.revealed==0 and opened.current.texture==opened.face,"Rotation returns to the front without advancing")
+	drag_pack(opened,middle,Vector2(-135,0))
+	await create_timer(.35).timeout
+	check(opened.revealed==1,"A quick swipe advances one card")
 	b.collection.pending_opening=null
 	b.social.owner_id=identity
 	b.social.loaded=true

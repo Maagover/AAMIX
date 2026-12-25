@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#10241c">
   <title>AAMIX Online</title>
+  <link rel="manifest" href="./aamix.webmanifest">
+  <link rel="apple-touch-icon" href="./app-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="AAMIX">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   $GODOT_HEAD_INCLUDE
   <style>
     *{box-sizing:border-box}
@@ -131,6 +137,13 @@
       play.focus();
     }
     play.onclick=async()=>{
+      // Browsers require a user gesture. Installed apps can opt into
+      // fullscreen here even when the platform falls back to standalone.
+      const installed=window.navigator.standalone===true || matchMedia('(display-mode: standalone)').matches ||
+        new URLSearchParams(location.search).get('launch')==='app';
+      if(installed && document.fullscreenEnabled && !document.fullscreenElement && !matchMedia('(display-mode: fullscreen)').matches){
+        document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{});
+      }
       play.hidden=true;
       progress.hidden=false;
       progress.removeAttribute('value');

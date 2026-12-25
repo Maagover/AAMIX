@@ -32,6 +32,12 @@ for(const [name,preset] of [['web','Web'],['windows','Windows Desktop']]){
 await fs.copyFile(path.join(root,'platform','windows','AAMIX.Session.exe'),path.join(build,'windows','AAMIX.Session.exe'));
 // The web launcher is visible while Godot downloads the game package.
 await run('web-art',['--script','res://web/launcher_art.gd','--',path.join(build,'web')]);
+await fs.writeFile(path.join(build,'web','aamix.webmanifest'),JSON.stringify({
+  id:'./',name:'AAMIX Online',short_name:'AAMIX',lang:'es-CL',
+  start_url:'./?launch=app',scope:'./',display:'fullscreen',
+  display_override:['fullscreen','standalone'],background_color:'#101a14',theme_color:'#10241c',
+  icons:[192,512].map(side=>({src:'app-'+side+'.png',sizes:side+'x'+side,type:'image/png'}))
+},null,2));
 const metadata=JSON.parse(await fs.readFile(path.join(project,'VERSION.json'),'utf8'));
 const report={built_at:new Date().toISOString(),source_commit:process.env.SOURCE_COMMIT||process.env.GITHUB_SHA||null,base_version:metadata.version,channel:'portrait-reference-password-preview',reports};
 await fs.writeFile(path.join(build,'verification.json'),JSON.stringify(report,null,2));

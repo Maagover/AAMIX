@@ -502,7 +502,7 @@ func card(parent, uid, source_zone, p, width = 79, height = 96, selection = fals
 	if d.clase == "Aliado":
 		annotation = "F %d" % game.force(uid)
 		if source_zone in ["hand", "choice"]: annotation = "C %d · F %d" % [int(d.coste), game.force(uid)]
-		if game.instances[uid].object != -1: annotation += " · Miku"
+		if game.instances[uid].object != -1: annotation += " · "+game.title(game.instances[uid].object)
 		if uid in game.attacks: annotation += " · A%d" % (game.attacks.find(uid) + 1)
 		if block_marker_visible(uid): annotation += " · B%d" % (game.attacks.find(game.blocks.find_key(uid)) + 1)
 		if uid in draft: annotation += " · LISTO"
@@ -533,8 +533,13 @@ func card(parent, uid, source_zone, p, width = 79, height = 96, selection = fals
 		equipment.offset_right = -2
 		equipment.offset_top = -33
 		equipment.offset_bottom = -2
+		if mobile_layout:
+			equipment.get_child(0).custom_minimum_size=Vector2(36,49)
+			equipment.offset_left=-38
+			equipment.offset_top=-51
+			equipment.tooltip_text=game.title(object_uid)+" · Mantén pulsado"
 		image.add_child(equipment)
-	c.tooltip_text = game.title(uid) + " · " + annotation + "\nDoble clic para leer"
+	c.tooltip_text = game.title(uid) + " · " + annotation + ("\nMantén pulsado para leer" if mobile_layout else "\nDoble clic para leer")
 	attach_indicator(c, selection)
 	if source_zone == "choice" and selection:
 		var badge = PanelContainer.new()
@@ -969,7 +974,8 @@ func open_card_detail(uid):
 
 func use_card_action(uid, ability):
 	if not overlay_shades.is_empty():close_overlay(overlay_shades.back())
-	if ability:perform(game.activate.bind(uid))
+	if ability:
+		if game.actor==human and can_activate(uid):perform(game.activate.bind(uid))
 	else:request_card(uid)
 
 
@@ -2519,6 +2525,7 @@ func select_cards_tab(value):
 	render()
 
 func collection_card_visible(code):
+	if code=="01f" and int(collection.cards.get(code,0))<=0:return false
 	var definition=game.catalog[code]
 	if not definition.get("event_exclusive",false):return true
 	var event_id=str(definition.get("event_id",""))
@@ -2662,6 +2669,11 @@ func collection_slot(parent, code):
 		surface.gui_input.connect(func(event):
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.double_click: catalog_detail(code)
 		)
+	else:
+		surface.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		surface.gui_input.connect(func(event):
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT: unknown_card(code)
+		)
 	var caption = centered_label("(x%d) %s - %s" % [quantity,code,game.catalog[code].nombre] if quantity>0 else str(code),14,TEXT if quantity>0 else MUTED)
 	caption.custom_minimum_size = Vector2(155,36)
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_TOP
@@ -2714,7 +2726,28 @@ func catalog_image(code, width, height):
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return image
 
+func unknown_card(code):
+	# Only a slot number is public here. Never load the hidden face or ability.
+	var center=overlay("detail")
+	var shade=center.get_parent()
+	var outer=box(panel(center),true,14)
+	outer.add_child(centered_label("Carta por descubrir · "+str(code),20,TEXT))
+	var back=PanelContainer.new()
+	back.set_meta("unknown_card",true)
+	back.custom_minimum_size=Vector2(272,370)
+	back.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	back.add_theme_stylebox_override("panel",style(Color("19392f"),Color("dab46b"),18))
+	var question=centered_label("?",106,Color("ffdf9a"))
+	question.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	question.set_meta("reference_text",true)
+	back.add_child(question)
+	outer.add_child(back)
+	outer.add_child(button("Cerrar",close_overlay.bind(shade),false,true))
+
 func catalog_detail(code):
+	if screen=="cards" and cards_tab=="collection" and int(collection.cards.get(code,0))<=0:
+		if collection_card_visible(code):unknown_card(code)
+		return
 	if mobile_layout: mobile.detail(code); return
 	var center = overlay("detail")
 	var shade = center.get_parent()

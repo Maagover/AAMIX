@@ -26,13 +26,14 @@ func find_button(caption):
 	for n in nodes():
 		if n is Button and n.is_visible_in_tree() and n.text==caption:return n
 	return null
-func click_node(node,jitter=Vector2.ZERO):
+func click_node(node,jitter=Vector2.ZERO,hold=false):
 	check(is_instance_valid(node),"Interactive control exists")
 	if not is_instance_valid(node):return
 	var at=node.get_global_rect().get_center()
 	var motion=InputEventMouseMotion.new();motion.position=at;root.push_input(motion,true)
 	var event=InputEventMouseButton.new();event.position=at;event.button_index=MOUSE_BUTTON_LEFT;event.pressed=true;root.push_input(event,true)
-	await frames(2)
+	if hold:await create_timer(.56).timeout
+	else:await frames(2)
 	motion=InputEventMouseMotion.new();motion.position=at+jitter;motion.relative=jitter;motion.button_mask=MOUSE_BUTTON_MASK_LEFT;root.push_input(motion,true)
 	event=InputEventMouseButton.new();event.position=at+jitter;event.button_index=MOUSE_BUTTON_LEFT;event.pressed=false;root.push_input(event,true)
 	await frames()
@@ -145,5 +146,26 @@ func run():
 	check(b.game.location(resource).zone=="resources","Pointer release plays actual card to resource pile")
 	for n in nodes():
 		if n is ScrollContainer:check(n.scroll_deadzone>=20,"Touch list allows finger jitter")
+	var zones={}
+	for n in b.targets:
+		if n.card_owner==b.human and not n.get_meta("card_surface",false):zones[n.zone]=n.get_global_rect()
+	check(zones.resources.end.x<zones.defense.position.x and zones.resources.size.x>zones.deck.size.x,"Large reserve stays left of defense")
+	check(zones.paid.end.y<=zones.deck.position.y and zones.deck.end.y<=zones.resources.position.y,"Paid cards above deck above reserve")
+	check(zones.burned.end.x<=zones.hand.position.x and zones.graveyard.position.x>=zones.hand.end.x,"Burned pile and graveyard flank the hand")
+	var ally=b.game.spawn("0102",b.human)
+	var item=b.game.spawn("0123",b.human)
+	b.game.instances[ally].object=item
+	b.game.players[b.human].defense.append(ally)
+	b.game.actor=b.human;b.game.active=b.human;b.game.phase="main";b.game.winner=-1
+	b.game.pending.clear();b.game.payment_request.clear()
+	b.presenting=false;b.render();await frames()
+	check(b.can_activate(item),"Equipped ability is available on a Lucha ally")
+	var carrier=b.targets.filter(func(n):return n.uid==ally and n.zone=="defense")[0]
+	await click_node(carrier,Vector2.ZERO,true)
+	check(b.overlay_shades.size()==1 and find_button("Usar habilidad del objeto")!=null,"Hold opens just one inspection with equipment")
+	await click("Objeto equipado")
+	check(find_button("Aliado")!=null,"Inspect the equipped object and keep the link to its ally")
+	await click("Usar habilidad")
+	check(b.game.instances[item].used==b.game.turn and not b.can_activate(item),"Activate item once using shared match rules")
 	b.account.access_token="";b.queue_free();await frames()
 	print(JSON.stringify({"mobile_interactions":{"checks":checks,"failures":failures,"remote_writes":0}}));quit(0 if failures.is_empty() else 1)

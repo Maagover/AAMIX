@@ -8,6 +8,7 @@ var display_uid = -1
 var clicked = Callable()
 var tap_started = -1
 var long_press_opened = false
+var press_origin = Vector2.ZERO
 
 func _ready():
 	if board != null and (uid != -1 or display_uid != -1 or clicked.is_valid()): board.hover_feedback(self,1.045)
@@ -16,6 +17,7 @@ func descriptor():
 	return {"zone": zone, "owner": card_owner, "target": uid, "card":get_meta("card_surface", false)}
 
 func _get_drag_data(_at_position):
+	if long_press_opened and board != null and board.mobile_layout: return null
 	tap_started = -1
 	if board != null: board.clear_tap_selection()
 	if board == null: return null
@@ -32,8 +34,11 @@ func _drop_data(_at_position, data):
 	board.apply_drop(data, board.effective_destination(self))
 
 func _gui_input(event):
+	if tap_started>=0 and event is InputEventMouseMotion and event.position.distance_to(press_origin)>18:
+		tap_started=-1
 	if board != null and board.mobile_layout and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			press_origin = event.position
 			tap_started = Time.get_ticks_msec()
 			long_press_opened = false
 		else:
@@ -57,14 +62,17 @@ func _gui_input(event):
 		if clicked.is_valid(): clicked.call()
 
 func _process(_delta):
-	if tap_started < 0 or long_press_opened or Time.get_ticks_msec() - tap_started < 550: return
+	if tap_started < 0 or long_press_opened or Time.get_ticks_msec() - tap_started < 460: return
 	if board == null or not board.mobile_layout or board.presenting or board.fx.busy: return
 	var card_uid = display_uid if display_uid != -1 else uid
-	if card_uid != -1:
+	if card_uid != -1 and board.screen=="table" and board.visible_to_human(card_uid):
 		long_press_opened = true
+		tap_started = -1
 		board.clear_tap_selection()
 		board.open_card_detail(card_uid)
 
 func _notification(what):
+	if what in [NOTIFICATION_SCROLL_BEGIN, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_EXIT_TREE]:
+		tap_started=-1
 	if what == NOTIFICATION_DRAG_END and board != null:
 		board.clear_highlights()

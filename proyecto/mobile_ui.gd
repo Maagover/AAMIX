@@ -9,6 +9,7 @@ var builder_grid
 var builder_empty
 var builder_counts
 var last_screen = ""
+var pack_selection = {}
 const INK = Color("493720")
 const RESTOS = preload("res://restos_art.gd")
 
@@ -232,6 +233,7 @@ func route(parent,caption,action,glyph="",primary=false,disabled=false):
 
 func render_screen():
 	if last_screen!="deck_builder":builder_tab="library"
+	if b.screen!="packs":pack_selection.clear()
 	last_screen=b.screen
 	match b.screen:
 		"intro": intro()
@@ -493,7 +495,13 @@ func card_tile(parent,code,amount,width=76,show_name=false):
 		var art=b.catalog_image(code,width,width*1.37)
 		picture.add_child(art)
 		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	text(slot,str(code)+(" · ×%d"%amount if amount>0 else ""),13,true)
+	else:
+		var empty=b.visual_theme.flat(Color("19392fc4"),Color("d2b578"),6)
+		empty.set_content_margin_all(0)
+		picture.add_theme_stylebox_override("normal",empty)
+		picture.tooltip_text="Carta por descubrir"
+	var count=text(slot,str(code)+(" · ×%d"%amount if amount>0 else ""),13,true)
+	count.set_meta("reference_text",true)
 	if show_name:text(slot,b.game.catalog[code].nombre,14,true)
 	return slot
 
@@ -533,8 +541,14 @@ func cards():
 				specials=b.box(sheet(body,8),true,12)
 				text(specials,"Promocionales y cartas exclusivas",20,true)
 			text(specials,"Promocionales" if family=="promocionales" else "Cartas exclusivas",18,true)
-		var grid=tiles(body if family=="normal" else specials,5,8)
-		for code in selected:card_tile(grid,code,int(b.collection.cards.get(code,0)),78 if family=="normal" else 74)
+		var rows=b.box(body if family=="normal" else specials,true,12)
+		var width=78 if family=="normal" else 72
+		for start in range(0,selected.size(),5):
+			var row=b.box(rows,false,8)
+			row.alignment=BoxContainer.ALIGNMENT_CENTER
+			row.set_meta("collection_row",true)
+			for code in selected.slice(start,start+5):
+				card_tile(row,code,int(b.collection.cards.get(code,0)),width)
 
 func shop():
 	var body=signed_body("Tienda")
@@ -558,12 +572,30 @@ func shop():
 		var disabled=b.collection.busy or not b.shop.pending_purchase.is_empty() or b.collection.restos<int(entry.price)
 		compact(button(item,"%d Restos"%entry.price,b.shop.confirm_purchase.bind(str(entry.code),int(entry.price)),disabled,true),40,13)
 
+func prepare_pack(kind,all_packs=false):
+	if b.collection.busy or b.rewards.opening_in_flight:return
+	pack_selection={"kind":kind,"all":all_packs,"owner":b.account.player_id()}
+	b.render()
+
+func cancel_pack():
+	pack_selection.clear()
+	b.render()
+
+func submit_tear():
+	if pack_selection.is_empty():return
+	var selection=pack_selection
+	pack_selection={}
+	if b.screen!="packs" or selection.owner!=b.account.player_id() or b.collection.pending_opening is Dictionary:return
+	b.rewards.start_opening(selection.kind,selection.all)
+
 func rewards():
 	if not b.account.signed_in():b.screen="account";account();return
-	var opening=b.screen=="packs" and b.collection.pending_opening is Dictionary
+	if pack_selection.get("owner","")!=b.account.player_id() or b.collection.pending_opening is Dictionary:pack_selection.clear()
+	var preparing=b.screen=="packs" and not pack_selection.is_empty()
+	var opening=b.screen=="packs" and (preparing or b.collection.pending_opening is Dictionary)
 	var title={"missions":"Misiones","event":"Misiones","gift_code":"Código de regalo","packs":"Mis sobres" if opening else "Mi Colección"}[b.screen]
 	if b.screen=="missions" and b.rewards.mission_tab=="event":b.rewards.mission_tab="daily"
-	var body=page(title,b.go_home,not opening and b.screen in ["event","packs"])
+	var body=page(title,cancel_pack if preparing else b.go_home,not opening and b.screen in ["event","packs"])
 	if not b.collection.loaded and b.screen in ["missions","event","packs"]:
 		inventory_status(body)
 		return
@@ -589,6 +621,13 @@ func rewards():
 		form.get_child(0).hide()
 		button(form,"Volver",b.go_home)
 		space(body,30,true)
+	elif preparing:
+		var preview=preload("res://pack_reveal.gd").new().configure(b,[],0,false,"",false,pack_selection.kind)
+		preview.preview_only=true
+		preview.custom_minimum_size=Vector2(0,570)
+		preview.torn.connect(submit_tear,CONNECT_ONE_SHOT)
+		body.add_child(preview)
+		if pack_selection.all:text(body,"Se abrirán todos los sobres de este tipo.",16,true,Color("fff3d9"))
 	elif opening:
 		b.rewards.render_packs(body)
 		for child in body.get_children():
@@ -596,7 +635,10 @@ func rewards():
 	else:
 		collection_tabs(body)
 		text(body,"Mis sobres",24)
-		text(body,"Las cartas se añaden a tu colección.",16)
+		text(body,"Elige un sobre y desliza el dedo por el borde superior para romperlo.",16)
+		if b.rewards.opening_in_flight:
+			text(body,"Preparando tus cartas…",20,true)
+			return
 		var kinds=[["tc",b.collection.packs,"Sobres TC",preload("res://pack_art.gd")],["normal_card",b.collection.normal_packs,"Carta aleatoria",preload("res://normal_pack_art.gd")],["halloween",b.collection.halloween_packs,"AAMIX Halloween",preload("res://halloween_pack_art.gd")]]
 		var empty=true
 		for pack in kinds:
@@ -616,8 +658,13 @@ func rewards():
 			text(info,"%d disponibles"%int(pack[1]),16)
 			var actions=b.box(info,false,7)
 			var busy=b.collection.busy or b.rewards.opening_in_flight
-			compact(button(actions,"Abrir",b.rewards.start_opening.bind(pack[0]),busy,true),46,16)
-			if int(pack[1])>1:compact(button(actions,"Abrir todos",b.rewards.start_opening.bind(pack[0],true),busy),46,16)
+			var retry=not b.rewards.opening_request.is_empty()
+			if retry and pack[0]!=b.rewards.opening_request_kind:continue
+			if retry:
+				compact(button(actions,"Reintentar",prepare_pack.bind(pack[0],b.rewards.opening_request_all),busy,true),46,16)
+			else:
+				compact(button(actions,"Elegir uno",prepare_pack.bind(pack[0]),busy,true),46,16)
+				if int(pack[1])>1:compact(button(actions,"Elegir todos",prepare_pack.bind(pack[0],true),busy),46,16)
 		if empty:text(body,"No tienes sobres por abrir",22,true)
 	if b.collection.status!="":text(body,b.collection.status,16)
 
@@ -627,13 +674,12 @@ func pack_controls(body,reveal):
 	dots.set_meta("reference_text",true)
 	var advance=button(body,"Continuar",func():
 		if reveal.animating or reveal.revealed>=reveal.cards.size():return
-		if reveal.sealed:reveal.open_packet()
-		else:reveal.slide_card(),false,true)
+		if not reveal.sealed:reveal.slide_card(),false,true)
 	var update=func():
 		if not is_instance_valid(reveal):return
 		var count=reveal.cards.size()
 		var pos=reveal.revealed
-		advance.text="Abrir sobre" if reveal.sealed else "Continuar"
+		advance.visible=not reveal.sealed
 		dots.visible=not reveal.sealed
 		dots.text="○  ".repeat(pos)+"●"+"  ○".repeat(count-pos-1) if count<=10 and pos<count else ""
 	reveal.packet_opened.connect(update)
@@ -713,8 +759,13 @@ func challenges():
 		return
 	text(body,"Nivel %d" % definition.stage,27,true)
 	if not state.get("unlocked",false):
+		space(body,24,true)
+		var lock=b.UIIcons.view("lock",124)
+		lock.set_meta("locked_challenge",definition.stage)
+		center_art(body,lock)
 		text(body,"Bloqueado",25,true)
 		text(body,"Gana el nivel anterior para continuar.",18,true)
+		space(body,24,true)
 	else:
 		text(body,definition.title,24,true)
 		var center=CenterContainer.new();body.add_child(center);center.add_child(b.deck_cover(definition.deck_id,170,220))
@@ -941,16 +992,40 @@ func popup(title, kind = "detail", tall = false):
 	button(outer,"Cerrar",b.close_overlay.bind(shade))
 	return body
 
+func inspect_linked(shade,uid):
+	if is_instance_valid(shade):b.close_overlay(shade)
+	if b.screen=="table" and b.visible_to_human(uid):b.open_card_detail(uid)
+
+func equipment_tabs(body,uid):
+	var location=b.game.location(uid)
+	var ally=location.get("carrier",uid)
+	var item=b.game.instances[ally].get("object",-1)
+	if item==-1 or not b.visible_to_human(item):return
+	var shade=b.overlay_shades.back()
+	var tabs=b.box(body,false,8)
+	for target in [ally,item]:
+		var caption="Aliado" if target==ally else "Objeto equipado"
+		var tab=compact(button(tabs,caption,inspect_linked.bind(shade,target),false,target==uid),52,15)
+		tab.set_meta("inspect_uid",target)
+		tab.icon=b.texture(target)
+		tab.expand_icon=true
+		tab.add_theme_constant_override("icon_max_width",30)
+		tab.tooltip_text=b.game.title(target)
+	if b.game.actor==b.human and b.can_activate(item) and uid!=item:
+		button(body,"Usar habilidad del objeto",b.use_card_action.bind(item,true),false,true)
+
 func detail(code, uid = -1):
 	if not b.game.catalog.has(code):return
 	var d=b.game.catalog[code]
 	var body=popup(d.nombre+" · "+str(code),"detail" if uid==-1 else "inspection_detail",true)
+	if uid!=-1:
+		equipment_tabs(body,uid)
+		if b.game.actor==b.human and b.can_activate(uid):button(body,"Usar habilidad",b.use_card_action.bind(uid,true),false,true)
 	var center=CenterContainer.new();body.add_child(center);center.add_child(b.catalog_image(code,280,384))
 	text(body,d.clase+(" · Coste %d" % int(d.coste) if d.clase!="Recurso" else ""),18,true)
 	if d.clase=="Aliado":text(body,"Fuerza %d" % (b.game.force(uid) if uid!=-1 else int(d.fuerza)),18,true)
 	text(body,str(d.get("texto_juego",d.get("texto_impreso",""))),18)
 	if uid==-1:text(body,"En tu colección: %d" % int(b.collection.cards.get(code,0)),16,true)
-	elif b.game.actor==b.human and b.can_activate(uid):button(body,"Usar habilidad",b.use_card_action.bind(uid,true),false,true)
 	if uid!=-1 and b.game.actor==b.human and b.game.code(uid)=="0134" and b.game.location(uid).get("zone")=="graveyard" and b.game.can_play(uid):button(body,"Jugar desde Cementerio",b.use_card_action.bind(uid,false),false,true)
 
 func preview_deck(deck):

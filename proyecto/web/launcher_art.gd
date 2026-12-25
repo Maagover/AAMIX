@@ -27,5 +27,17 @@ func _initialize():
 			push_error("Cannot export " + path)
 			quit(1)
 			return
-	print(JSON.stringify({"web_art": {"checks": images.size(), "failures": []}}))
+	for side in [192,512]:
+		var glyph=Image.load_from_file("res://assets/aamix_a_white.png")
+		glyph=glyph.get_region(glyph.get_used_rect())
+		var scale=float(side)*0.68/maxi(glyph.get_width(),glyph.get_height())
+		glyph.resize(roundi(glyph.get_width()*scale),roundi(glyph.get_height()*scale),Image.INTERPOLATE_LANCZOS)
+		glyph.convert(Image.FORMAT_RGBA8)
+		var icon=Image.create(side,side,false,Image.FORMAT_RGBA8)
+		icon.fill(Color("10241c"))
+		icon.blend_rect(glyph,Rect2i(Vector2i.ZERO,glyph.get_size()),(icon.get_size()-glyph.get_size())/2)
+		if icon.save_png(output.path_join("app-%d.png"%side))!=OK:
+			quit(1)
+			return
+	print(JSON.stringify({"web_art": {"checks": images.size()+2, "failures": []}}))
 	quit()

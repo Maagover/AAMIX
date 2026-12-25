@@ -450,7 +450,8 @@ func render_packs(body):
 		if reveal_id != str(pending.opening_id):
 			reveal_id = str(pending.opening_id)
 			reveal_index = 0
-			reveal_open = false
+			# A web opening is requested only after the seal was torn.
+			reveal_open = board.mobile_layout and opening_in_flight
 		if reveal_index < count:
 			var opening_id = str(pending.opening_id)
 			var reveal = PackReveal.new().configure(board,codes,reveal_index,reveal_open,opening_id,singular_seen_openings.has(opening_id+":"+str(reveal_index)),kind,pending.get("new_card_indices",[]))
@@ -459,6 +460,8 @@ func render_packs(body):
 			reveal.singular_arrived.connect(func(id): singular_seen_openings[id] = true)
 			reveal.finished.connect(func(): board.render())
 			body.add_child(reveal)
+			if board.mobile_layout and reveal_open and reveal_index==0:
+				reveal.arrive.call_deferred()
 		else:
 			centered(body,"¡Una carta para tu colección!" if count == 1 else "¡%d cartas para tu colección!" % count,30,board.GOLD)
 			var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(1050,430)
@@ -518,7 +521,7 @@ func render_pack_tile(parent,kind,amount):
 	content.add_child(board.centered_label("Cantidad: %d" % amount,16,board.MUTED))
 
 func pack_music_suspended():
-	return board.screen == "packs" and (opening_in_flight or board.collection.pending_opening is Dictionary)
+	return board.screen == "packs" and (opening_in_flight or board.collection.pending_opening is Dictionary or (board.mobile_layout and not board.mobile.pack_selection.is_empty()))
 
 func start_opening(kind = "tc", all_packs = false):
 	if board.collection.busy or opening_in_flight: return
