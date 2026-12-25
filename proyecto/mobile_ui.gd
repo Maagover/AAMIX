@@ -13,6 +13,7 @@ const INK = Color("493720")
 const RESTOS = preload("res://restos_art.gd")
 
 const WIDTH = 480.0
+const FRIENDS_PATH = "M11 8a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0M2 20v-1a5.5 5.5 0 0 1 11 0v1H2M15 5a3.5 3.5 0 1 1 0 7M16 14q6 0 6 6h-6"
 
 func _init(board):
 	b = board
@@ -94,6 +95,12 @@ func button(parent, caption, action, disabled = false, primary = false):
 	parent.add_child(node)
 	return node
 
+func line_icon(path, side=24):
+	var svg=Image.new()
+	var markup='<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 24 24"><path d="%s" fill="none" stroke="#%s" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+	svg.load_svg_from_string(markup%[side,side,path,b.TEXT.to_html(false)])
+	return ImageTexture.create_from_image(svg)
+
 func icon(parent, caption, action):
 	var node=compact(button(parent,"",action),44,23)
 	node.custom_minimum_size=Vector2(44,44)
@@ -102,17 +109,17 @@ func icon(parent, caption, action):
 	node.tooltip_text=caption
 	var art
 	match caption:
-		"Amigos":art=preload("res://heart_icon.gd").new().configure(24)
+		"Amigos":
+			art=TextureRect.new()
+			art.texture=line_icon(FRIENDS_PATH)
 		"Tienda":art=preload("res://cart_icon.gd").new().configure(24)
 		"Regalo":art=b.UIIcons.view("gift",26)
 		"Ajustes":art=b.asset_image("estetica_v150/configuracion.png",24,24)
 		"Recargar":art=b.UIIcons.view("reload",25)
 		"Inicio","Volver":
 			var path="M3 11L12 3L21 11M6 9V21H10V14H14V21H18V9" if caption=="Inicio" else "M20 12H4M11 5L4 12L11 19"
-			var svg=Image.new()
-			svg.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'%[path,b.TEXT.to_html(false)])
 			art=TextureRect.new()
-			art.texture=ImageTexture.create_from_image(svg)
+			art.texture=line_icon(path)
 	if art!=null:
 		var center=center_art(node,art)
 		center.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -137,9 +144,9 @@ func page(title, back = Callable(), paper = true):
 	outer.set_meta("mobile_screen",b.screen)
 	page_root=outer
 	if title!="":
-		var floating=b.screen in ["challenges","deck_builder","decks"] or (b.screen=="cards" and b.cards_tab=="collection") or (b.screen=="packs" and b.collection.pending_opening is Dictionary)
-		var compact_head=b.screen in ["shop","missions","event","deck_builder","friends","trades","packs","cards","decks","challenges"]
-		if not floating and b.screen not in ["shop","gift_code"]:
+		var floating=b.screen in ["challenges","deck_builder"] or (b.screen=="cards" and b.cards_tab=="collection") or (b.screen=="packs" and b.collection.pending_opening is Dictionary)
+		var compact_head=b.screen in ["shop","missions","event","deck_builder","friends","trades","packs","cards","challenges"]
+		if not floating and b.screen!="gift_code":
 			center_art(outer,b.asset_image("logo_color.png",156 if compact_head else 224,39 if compact_head else 68,true))
 		var head=b.box(outer if floating else sheet(outer,7),false,7)
 		icon(head,"Volver",b.go_home if not back.is_valid() else back)
@@ -186,6 +193,8 @@ func route(parent,caption,action,glyph="",primary=false,disabled=false):
 		item.icon=b.UIIcons.texture(glyph)
 		item.expand_icon=true
 		item.add_theme_constant_override("icon_max_width",40)
+	elif glyph in ["friends","trade"]:
+		item.icon=line_icon(FRIENDS_PATH if glyph=="friends" else "M3 7h17m-4-4 4 4-4 4M21 17H4m4 4-4-4 4-4",32)
 	elif glyph!="":
 		var symbol=b.centered_label(glyph,28,b.TEXT)
 		symbol.position=Vector2(16,12)
@@ -228,9 +237,13 @@ func intro():
 	var body = page("",Callable(),false)
 	space(body,18,true)
 	hero(body,252)
-	button(body,"Iniciar sesión",b.open_account,false,true)
-	button(body,"Jugar como invitado",b.play_guest)
-	text(body,"Usa tu misma cuenta de PC para recuperar tus cartas y mazos.",17,true,Color("fff3d1"))
+	space(body,16)
+	var actions=b.box(body,true,16)
+	actions.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	actions.custom_minimum_size.x=364
+	compact(button(actions,"Iniciar sesión",b.open_account,false,true),62,22)
+	compact(emphasize(button(actions,"Jugar como invitado",b.play_guest)),62,21)
+	text(actions,"Inicia sesión para ver tu colección y tus mazos.",17,true,Color("fff3d1"))
 	space(body,18,true)
 
 func home():
@@ -313,9 +326,11 @@ func deck_row(parent, deck, action, caption = "Elegir", selected = false):
 	var cover=b.button("",b.preview_deck.bind(deck))
 	cover.flat=true
 	cover.tooltip_text="Ver mazo"
-	cover.custom_minimum_size=Vector2(88,116)
+	var room_picker=b.screen=="multiplayer"
+	var cover_size=Vector2(74,96) if room_picker else (Vector2(106,142) if b.screen=="decks" else Vector2(88,116))
+	cover.custom_minimum_size=cover_size
 	row.add_child(cover)
-	var art=b.deck_cover(deck,88,116)
+	var art=b.deck_cover(deck,cover_size.x,cover_size.y)
 	cover.add_child(art)
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var info=b.box(row,true,6)
@@ -332,8 +347,16 @@ func deck_row(parent, deck, action, caption = "Elegir", selected = false):
 		summary=("Borrador" if deck.get("draft",false) else ("Personalizado" if deck.get("custom",false) else "Obtenido"))+" · "+summary
 	elif b.screen=="decks":summary+=" · %d Recursos"%resources
 	text(info,summary,15)
+	if room_picker:
+		var select=compact(button(row,"✓" if selected else "○",action,b.collection.busy or b.online.busy,selected),54,24)
+		select.custom_minimum_size.x=54
+		select.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+		select.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		select.tooltip_text=("Seleccionado: " if selected else "Elegir ")+str(deck.nombre)
+		select.set_meta("room_deck",str(deck.id))
+		return select
 	var actions=b.box(info,false,5)
-	compact(button(actions,"✓ Seleccionado" if selected else caption,action,b.collection.busy,selected or caption=="Elegir"),44,16)
+	compact(button(actions,caption,action,b.collection.busy,caption=="Elegir"),44,16)
 	return actions
 
 func decks():
@@ -707,8 +730,8 @@ func multiplayer():
 		return
 	if ui.section=="hub":
 		text(body,"Juega con un amigo o intercambia cartas.",20,true)
-		route(body,"Partida privada",ui.open_private,"♙")
-		route(body,"Intercambio",b.social_ui.open_trades,"⇄")
+		route(body,"Partida privada",ui.open_private,"friends")
+		route(body,"Intercambio",b.social_ui.open_trades,"trade")
 		space(body,10,true)
 		button(body,"Volver",b.go_home)
 		return
@@ -716,7 +739,7 @@ func multiplayer():
 		if online.lobby_mode=="join":text(body,"Código de la sala",19,true)
 		if online.lobby_mode=="join":
 			var field=LineEdit.new();field.custom_minimum_size.y=50;field.max_length=8;field.alignment=HORIZONTAL_ALIGNMENT_CENTER;field.add_theme_font_size_override("font_size",22);field.text=online.joining_code;field.placeholder_text="Código de la sala";field.text_changed.connect(func(value):online.joining_code=str(value).to_upper());body.add_child(field)
-		text(body,"Elige tu mazo",20)
+		text(body,"Elige tu mazo",20,true)
 		for deck in b.collection.playable_decks():deck_row(body,deck,ui.select_deck.bind(str(deck.id)),"Elegir",str(deck.id)==online.selected_deck)
 		button(page_root,"Crear sala" if online.lobby_mode=="create" else "Unirme",ui.launch_room,online.busy or online.selected_deck.is_empty(),true)
 		button(page_root,"Volver",ui.choose_mode.bind("choice"),online.busy)
@@ -752,7 +775,7 @@ func social():
 			invite.set_meta("trade_invite_friend",peer.id)
 		if b.social.friends().is_empty():text(body,"Añade un amigo para abrir tu primera sala.",16,true)
 		space(body,15,true)
-		route(body,"Amigos",b.social_ui.open_friends,"♙")
+		route(body,"Amigos",b.social_ui.open_friends,"friends")
 	b.social_ui.present_received.call_deferred()
 
 func builder():

@@ -88,6 +88,14 @@ func run():
 	b.online.lobby_mode="join";b.online.selected_deck=str(b.collection.decks[0].id);await render_screen("multiplayer");await screenshot("join")
 	b.online.lobby_mode="create"
 	await render_screen("multiplayer")
+	var selectors=b.interface_nodes(b.mobile.page_root).filter(func(n):return n is Button and n.has_meta("room_deck"))
+	check(selectors.size()==b.collection.playable_decks().size(),"Room lists all playable decks")
+	check(selectors.all(func(n):return b.control_on_screen(n)),"Initial room deck choices fit the portrait screen")
+	if selectors.size()>1:
+		var target_deck=selectors[1].get_meta("room_deck")
+		selectors[1].pressed.emit()
+		await frames()
+		check(b.online.selected_deck==target_deck,"Choosing another deck updates the room selection")
 	b.online.slot=0
 	b.online.room={"status":"waiting","code":"LOCAL","players":[{"name":"Tú","deck_id":"kajido"},null],"confirmed":[false,false]}
 	await render_screen("multiplayer")

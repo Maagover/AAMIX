@@ -7,46 +7,128 @@
   <title>AAMIX Online</title>
   $GODOT_HEAD_INCLUDE
   <style>
-    *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#211c16;color:#fff5db;font-family:system-ui,sans-serif}body{overflow:hidden}
-    #bar{position:absolute;inset:0 0 auto;min-height:44px;display:flex;align-items:center;gap:12px;padding:4px max(10px,env(safe-area-inset-right)) 4px max(10px,env(safe-area-inset-left));background:#211c16;z-index:4;font-size:14px}
-    #bar strong{font-size:16px;letter-spacing:.08em}#hint{flex:1}button{font:inherit;color:inherit;border:1px solid #8b774e;background:#403421;border-radius:8px;min-height:36px;padding:4px 12px;cursor:pointer}button:focus-visible{outline:3px solid #ffdb82}
-    #frame{position:absolute;inset:44px 0 0;overflow:auto;overscroll-behavior:none}#stage{position:relative;width:100%;height:100%;min-height:100%}#canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
-    #cover{position:absolute;inset:44px 0 0;z-index:3;background:#211c16;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;padding:24px;text-align:center}#cover h1{font-size:36px;margin:0}#cover p{max-width:520px;line-height:1.5;margin:0}#play{font-size:18px;min-height:48px;min-width:170px;background:#e5bb65;color:#211c16;font-weight:700}#progress{width:min(340px,80vw);accent-color:#e5bb65}#rotate{display:none}
-    #cover{background:linear-gradient(#0a1a1d88,#031008b8),url("valle.png") center/cover,#14251c;padding:32px;gap:24px}
-    #cover::before{content:"";position:absolute;inset:9px;pointer-events:none;border:1px solid #cba859;border-radius:11px}
-    #cover h1{margin:0;width:min(75vw,360px,75vh);aspect-ratio:4;overflow:hidden;position:relative;flex-shrink:0}
-    #cover h1 img{width:100%;height:auto;position:absolute;left:0;top:50%;transform:translateY(-50%)}
-    #cover p{max-width:35ch;text-wrap:balance;text-shadow:0 1px 4px #000}
-    #play{min-height:54px;width:min(75vw,340px);border-color:#cea256;background:#ffdc85;color:#35220f;touch-action:manipulation}
-    #play:active{background:#efbf5f}
-    @media(pointer:coarse) and (orientation:landscape){#rotate{display:block;padding:12px;border:1px solid #8b774e;border-radius:10px}#hint{font-size:12px}}
-    @media(max-height:500px){#cover{gap:10px;padding:16px;overflow:auto;justify-content:safe center}#cover h1{width:min(55vh,260px)}#cover p{font-size:14px}#play{min-height:44px}}
-    @media(max-width:600px),(orientation:portrait){#bar{display:none!important}#frame,#cover{inset:0}#hint{display:none}#bar{gap:6px}#bar strong{margin-right:auto}button{padding:4px 9px}}
+    *{box-sizing:border-box}
+    html,body{margin:0;height:100%;overflow:hidden;background:#101a14;color:#fff6e3;font:16px system-ui,sans-serif}
+    [hidden]{display:none!important}
+    button{font:inherit;color:#493720;background:#fffaf0;border:1px solid #cfb68c;border-radius:10px;
+      min-height:40px;padding:6px 14px;cursor:pointer;touch-action:manipulation}
+    button:focus-visible{outline:3px solid white;outline-offset:4px}
+    button:active{transform:translateY(2px)}
+    #frame{position:absolute;inset:0;overflow:auto;overscroll-behavior:none}
+    #stage{width:100%;height:100%}
+    #canvas{display:block;width:100%!important;height:100%!important;touch-action:none;outline:none}
+    #bar{position:fixed;top:20px;right:20px;z-index:2;display:flex;gap:8px;flex-direction:column;font-size:14px}
+    #cover{position:absolute;inset:0;z-index:3;background:linear-gradient(#061f29a1,#0b210e59 40%,#020e09cc),
+      url("valle.webp") center/cover,#14251c;overflow-y:auto;text-align:center}
+    #cover::before{content:"";position:fixed;inset:9px;pointer-events:none;border:1px solid #cfac55;border-radius:13px}
+    .menu{display:flex;flex-direction:column;min-height:100%;align-items:center;justify-content:center;padding:32px 22px}
+    h1{position:relative;margin:0 0 clamp(26px,7vh,64px);width:min(70vw,43vh,366px);aspect-ratio:1.52;
+      filter:drop-shadow(0 8px 8px #0006)}
+    h1 img{display:block;position:absolute;bottom:0;width:100%;height:auto}
+    .card{width:38%;border-radius:5%;bottom:12%;left:6%;transform:rotate(-12deg);box-shadow:0 4px 10px #0005}
+    .pack{width:46%;bottom:7%;left:27%;transform:rotate(3deg)}
+    .right{left:56%;bottom:10%;transform:rotate(11deg)}
+    #play,#progress{width:min(78vw,360px)}
+    #play{min-height:clamp(52px,7.5vh,66px);font-size:clamp(19px,2.6vh,23px);font-weight:750;
+      background:linear-gradient(105deg,#ffdc7c,#ffe69f 48%,#ffda78);border-color:#efb347;box-shadow:0 3px 0 #a76c23,0 8px 16px #0004;color:#402708}
+    #play:hover{filter:brightness(1.05)}
+    #status,#rotate{font-size:clamp(14px,1.85vh,17px);max-width:35ch;text-shadow:0 1px 4px #000;
+      text-wrap:balance;line-height:1.45;margin:22px 0 0}
+    #progress{height:14px;accent-color:#ffdc85}
+    #rotate{display:none}
+    @media(pointer:coarse) and (orientation:landscape){#rotate{display:block;margin-top:10px}}
+    @media(max-height:480px){.menu{padding:20px}h1{margin-bottom:16px;width:min(44vh,245px)}#status{margin-top:12px}}
+    @media(max-width:800px),(max-aspect-ratio:6/5){#bar{display:none}}
+    @media(prefers-reduced-motion:no-preference){
+      h1{animation:float 5s ease-in-out infinite}
+      @keyframes float{50%{transform:translateY(-6px)}}
+    }
   </style>
 </head>
 <body>
-  <nav id="bar" aria-label="Controles de pantalla"><strong>AAMIX</strong><span id="hint">Toca una carta y luego su destino. Mantén pulsado para leer.</span><button id="zoom" type="button" aria-label="Cambiar aumento del tablero">Zoom 100%</button><button id="fullscreen" type="button">Pantalla completa</button></nav>
-  <main id="frame"><div id="stage"><canvas id="canvas" tabindex="0" aria-label="Juego de cartas AAMIX">Tu navegador necesita WebGL 2 para ejecutar AAMIX.</canvas></div></main>
-  <section id="cover" aria-live="polite"><h1><img src="aamix.png" alt="AAMIX" width="340" height="340"></h1><p id="status">La primera carga descarga el juego. Usa tu misma cuenta de PC para acceder a tu colección.</p><p id="rotate">Esta versión está diseñada para jugar con el celular en vertical.</p><button id="play" type="button">Pulsa para jugar</button><progress id="progress" hidden></progress></section>
+  <nav id="bar" hidden aria-label="Controles de pantalla">
+    <button id="zoom" type="button" aria-label="Cambiar aumento del tablero">Zoom 100%</button>
+    <button id="fullscreen" type="button">Pantalla completa</button>
+  </nav>
+  <main id="frame" inert><div id="stage"><canvas id="canvas" tabindex="0" aria-label="Juego de cartas AAMIX">Tu navegador necesita WebGL 2 para ejecutar AAMIX.</canvas></div></main>
+  <section id="cover">
+    <div class="menu">
+      <h1>
+        <img class="card" src="tormenta.webp" alt="">
+        <img class="pack" src="sobre.webp" alt="">
+        <img class="card right" src="restos.webp" alt="">
+        <img src="aamix.webp" alt="AAMIX">
+      </h1>
+      <button id="play" type="button">Pulsa para jugar</button>
+      <progress id="progress" hidden aria-label="Descarga del juego"></progress>
+      <p id="status" role="status">Juega como invitado o inicia sesión con tu cuenta de PC.</p>
+      <p id="rotate">Gira el celular en vertical para ver mejor el tablero.</p>
+    </div>
+  </section>
   <script src="$GODOT_URL"></script>
   <script>
     const config = $GODOT_CONFIG;
-    const canvas=document.getElementById('canvas');
+    const byId=id=>document.getElementById(id);
+    const canvas=byId('canvas'), frame=byId('frame'), stage=byId('stage'), bar=byId('bar');
+    const cover=byId('cover'), message=byId('status'), play=byId('play'), progress=byId('progress');
     config.canvasResizePolicy=2;
     config.canvas=canvas;
-    const engine = new Engine(config);
-    const cover=document.getElementById('cover'), status=document.getElementById('status'), play=document.getElementById('play'), progress=document.getElementById('progress');
-    let running=false, zoom=1;
-    document.getElementById('zoom').onclick=()=>{zoom=zoom===1?1.25:zoom===1.25?1.5:1;document.getElementById('stage').style.width=`${zoom*100}%`;document.getElementById('stage').style.height=`${zoom*100}%`;document.getElementById('zoom').textContent=`Zoom ${zoom*100}%`;};
-    document.getElementById('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{status.textContent='Este navegador no permite pantalla completa. Puedes ocultar su barra usando el modo horizontal.';if(running)alert(status.textContent);}};
+    function setZoom(percent){
+      stage.style.width=stage.style.height=percent+'%';
+      byId('zoom').textContent='Zoom '+percent+'%';
+      frame.scrollLeft=(frame.scrollWidth-frame.clientWidth)/2;
+      frame.scrollTop=(frame.scrollHeight-frame.clientHeight)/2;
+    }
+    byId('zoom').onclick=()=>setZoom(stage.style.width==='125%'?150:stage.style.width==='150%'?100:125);
+    matchMedia('(max-width:800px),(max-aspect-ratio:6/5)').addEventListener('change',()=>setZoom(100));
+    const full=byId('fullscreen');
+    full.hidden=!document.fullscreenEnabled;
+    document.addEventListener('fullscreenchange',()=>full.textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa');
+    full.onclick=async()=>{
+      try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+      catch{full.textContent='Pantalla completa no disponible'}
+    };
+    function showExit(){
+      cover.hidden=false;
+      frame.inert=true;
+      bar.hidden=progress.hidden=true;
+      message.textContent='La sesión de juego terminó.';
+      play.textContent='Volver a jugar';
+      play.onclick=()=>location.reload();
+      play.hidden=false;
+      play.focus();
+    }
     play.onclick=async()=>{
-      play.hidden=true;progress.hidden=false;status.textContent='Cargando AAMIX…';
+      play.hidden=true;
+      progress.hidden=false;
+      progress.removeAttribute('value');
+      message.textContent='Cargando AAMIX…';
       try{
+        if(typeof Engine==='undefined')throw new Error('Recarga la página para descargar el juego.');
         const missing=Engine.getMissingFeatures({threads:false});
-        if(missing.length)throw new Error('Tu navegador no admite las funciones necesarias: '+missing.join(', '));
-        await engine.startGame({onProgress:(current,total)=>{if(total>0){progress.max=total;progress.value=current;status.textContent=`Descargando el juego: ${Math.round(current/total*100)}%`;}},onExit:()=>{running=false;cover.hidden=false;cover.style.display='flex';status.textContent='La sesión de juego terminó. Recarga la página para volver a entrar.';progress.hidden=true;}});
-        running=true;cover.style.display='none';document.getElementById('canvas').focus();
-      }catch(error){status.textContent='No se pudo iniciar AAMIX. '+error.message;progress.hidden=true;play.hidden=false;play.textContent='Reintentar';}
+        if(missing.length)throw new Error('Este navegador necesita '+missing.join(', ')+'.');
+        const engine=new Engine(config);
+        await engine.startGame({
+          onProgress:(current,total)=>{
+            if(total>0){
+              progress.max=total;
+              progress.value=current;
+              message.textContent=current>=total?'Preparando la partida…':'Descargando el juego · '+Math.floor(current/total*100)+'%';
+            }
+          },
+          onExit:showExit
+        });
+        cover.hidden=true;
+        bar.hidden=frame.inert=false;
+        canvas.focus();
+      }catch(error){
+        message.textContent='No se pudo iniciar AAMIX. '+error.message;
+        progress.hidden=true;
+        play.hidden=false;
+        play.textContent='Reintentar';
+        play.onclick=()=>location.reload();
+        play.focus();
+      }
     };
   </script>
 </body>
