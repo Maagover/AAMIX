@@ -24,7 +24,6 @@ var face
 var face_material
 var seam
 var cut_line
-var grip
 var torn_once=false
 signal opening_stage_changed(stage)
 signal singular_arrived(opening_id)
@@ -94,7 +93,7 @@ func rebuild():
 	if pack_kind in ["normal_card","halloween"]: packet_origin = Vector2(origin.x + 148.0 - PACK_ART_SIZE.x * .5,origin.y - 52.0)
 	opening_stage = "sealed" if sealed else "cards"
 	set_meta("opening_stage", opening_stage)
-	caption=board.label("Rasga el borde superior" if sealed else "Mantén y arrastra para girar",19,board.MINT)
+	caption=board.label("Rasga el borde superior" if sealed else "Mantén y arrastra para inclinar",19,board.MINT)
 	if board.mobile_layout:caption.add_theme_color_override("font_color",Color("fff3d9"))
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.position = Vector2(0, 10)
@@ -198,13 +197,13 @@ func apply_singular_visual(elapsed):
 func update_singular_pose(elapsed,front_texture):
 	if not is_instance_valid(current):return
 	var progress=clampf(elapsed/1.25,0.0,1.0)
-	var angle=clampf((elapsed-.15)/.95,0.0,1.0)*TAU
+	var angle=sin(clampf((elapsed-.15)/.95,0.0,1.0)*TAU)*.61
 	var face=cos(angle)
 	var zoom=1.26
 	if elapsed<.15:zoom=lerpf(1.0,1.26,1.0-pow(1.0-clampf(elapsed/.15,0.0,1.0),2))
 	elif elapsed>1.10:zoom=lerpf(1.26,1.0,clampf((elapsed-1.10)/.15,0.0,1.0))
 	current.scale=Vector2(maxf(absf(face),.025)*zoom,zoom)
-	current.texture=front_texture if face>=0 else board.asset_texture("dorso.jpg")
+	current.texture=front_texture
 	for child in current.get_children():
 		if child is CanvasItem:child.visible=face>=0
 	current.set_meta("singular_spin_progress",progress)
@@ -219,21 +218,11 @@ func make_seam():
 	cut_line.width=5
 	cut_line.default_color=Color("ffcb57")
 	packet.add_child(cut_line)
-	grip=Polygon2D.new()
-	grip.polygon=PackedVector2Array([Vector2(-12,-10),Vector2(0,-10),Vector2(12,0),Vector2(0,10),Vector2(-12,10),Vector2(0,0)])
-	grip.color=Color("ffda7a")
-	grip.position=Vector2(35,70)
-	packet.add_child(grip)
-	if board.animations_enabled:
-		var pulse=grip.create_tween().set_loops()
-		pulse.tween_property(grip,"position:x",62.0,.62).set_trans(Tween.TRANS_SINE)
-		pulse.tween_property(grip,"position:x",35.0,.62).set_trans(Tween.TRANS_SINE)
 
 func trace_tear():
 	var direction=signf(travel)
 	var amount=clampf(absf(travel)/CUT,0,1)
 	cut_line.clear_points()
-	grip.visible=amount<0.02
 	for i in range(1+int(32*amount)):
 		var x=29+i*268.0/32
 		cut_line.add_point(Vector2(x if direction>0 else 326-x,70+sin(i*4.8)*2.2))
@@ -244,7 +233,7 @@ func turn(pose):
 	if not is_instance_valid(current):return
 	angles=pose
 	turn_material.set_shader_parameter("angles",pose)
-	current.texture=face if cos(pose.x)>=0 else board.asset_texture("dorso.jpg")
+	current.texture=face
 	for child in current.get_children():child.visible=false
 
 func reset_pose():
@@ -272,7 +261,7 @@ func begin_turn():
 func relax():
 	return_tween=current.create_tween()
 	if rotating:
-		var target=Vector2(roundf(angles.x/TAU)*TAU,0)
+		var target=Vector2.ZERO
 		return_tween.tween_method(turn,angles,target,.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
 		return_tween.tween_property(current,"position",origin,.18)
@@ -313,7 +302,7 @@ func _gui_input(event):
 		elif is_instance_valid(current):
 			if not rotating and (Time.get_ticks_msec()-started_at>=220 or absf(delta.y)>absf(delta.x)+14):
 				begin_turn()
-			if rotating:turn(Vector2(clampf(delta.x*PI/132.0,-TAU,TAU),clampf(-delta.y*.006,-.5,.5)))
+			if rotating:turn(Vector2(0.88*tanh(delta.x/115.0),clampf(-delta.y*.006,-.5,.5)))
 			else:
 				current.position=origin+Vector2(travel,delta.y*.23)
 				current.rotation=clampf(travel*.0012,-.23,.23)
@@ -354,7 +343,6 @@ func open_packet():
 	hint.text=""
 	board.sound.play_effect("sobre_abrir")
 	seam.hide()
-	grip.hide()
 	var direction=signf(travel)
 	var strip=Control.new()
 	strip.mouse_filter=Control.MOUSE_FILTER_IGNORE

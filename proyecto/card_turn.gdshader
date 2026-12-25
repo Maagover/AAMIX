@@ -22,7 +22,6 @@ void vertex() {
 
 void fragment() {
 	vec2 st = projected.xy/projected.z;
-	if (cos(angles.x)<0.0) {st.x=1.0-st.x;}
 	vec2 edge=abs(st-0.5)*vec2(1.0,1.358)-vec2(0.465,0.644);
 	float d=length(max(edge,vec2(0.0)))+min(max(edge.x,edge.y),0.0)-0.035;
 	vec4 ink=texture(TEXTURE,st)*tint;

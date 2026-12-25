@@ -49,6 +49,19 @@ func render():
 	var word=b.mobile.emphasize(b.centered_label("DOMINIO",25,Color("fff0d3")));domain.add_child(word)
 	if b.game.domain_uid!=-1:word.hide();domain.add_child(b.image_card(b.game.domain_uid,54,74))
 	b.attach_indicator(domain)
+	var items=[]
+	for carrier in b.game.field(b.human):
+		var item=b.game.instances[carrier].get("object",-1)
+		if item!=-1:items.append(item)
+	if not items.is_empty() and not b.tutorial.active:
+		var label=b.game.title(items[0]) if items.size()==1 else "Objetos equipados"
+		var available=items.any(func(item):return b.can_activate(item))
+		var inspect=b.button(label,b.mobile.open_equipment.bind(items))
+		inspect.set_meta("equipment_access",true)
+		skin(inspect,true,available)
+		inspect.add_theme_font_size_override("font_size",23)
+		inspect.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		place(inspect,Rect2(16,738,320,88))
 	# Payment, draw pile and reserve stay on the left above the graveyard.
 	pile("paid",b.human,Rect2(29,840,112,130),true)
 	pile("deck",b.human,Rect2(49,981,72,98),true)
@@ -171,10 +184,4 @@ func lane(owner,zone,title,rect):
 	if owner==b.human and zone=="defense":cards=cards.filter(func(u):return u not in b.draft)
 	if owner==b.human and zone=="attack":cards.append_array(b.draft)
 	for uid in cards:
-		var card=b.card(row,uid,"draft_attack" if uid in b.draft else zone,owner,width,height,uid in b.draft or b.block_marker_visible(uid))
-		if owner==b.computer:
-			for art in card.get_children():
-				if art is TextureRect:
-					card.remove_child(art)
-					var wrapper=Control.new();wrapper.mouse_filter=Control.MOUSE_FILTER_IGNORE;card.add_child(wrapper);wrapper.add_child(art)
-					art.size=Vector2(width,height);art.pivot_offset=art.size/2.0;art.rotation=PI
+		b.card(row,uid,"draft_attack" if uid in b.draft else zone,owner,width,height,uid in b.draft or b.block_marker_visible(uid))

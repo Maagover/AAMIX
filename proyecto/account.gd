@@ -1,6 +1,6 @@
 extends Node
 ## Client for Supabase Auth. An ID exists only after the server verifies the code.
-## Opt-in remembered sessions are encrypted with Windows DPAPI CurrentUser.
+## Remembering is opt-in. Web stores only the refresh token. Windows uses DPAPI.
 ## Only a refresh token and autofill fields are persisted; never OTP/access tokens.
 signal changed
 var service_url = ""
@@ -26,6 +26,8 @@ var refresh_retry_at = 0.0
 var storage_error = ""
 var _saved_refresh_token = ""
 var password_recovery = false
+var web_session
+var stored_web_token = ""
 
 func validate_credentials(email, password):
 	var pattern=RegEx.new();pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
@@ -74,7 +76,7 @@ func save_recovery_password(password):
 
 func resume_web_callback():
 	if not OS.has_feature("web"):return
-	# Tokens never leave the Auth service except for this in-memory session.
+	# Recovery links take precedence over remembered sign-in.
 	var fragment=str(JavaScriptBridge.eval("window.location.hash.substring(1)",true))
 	if fragment.is_empty():return
 	JavaScriptBridge.eval("window.history.replaceState(null,'',window.location.pathname+window.location.search)",true)
@@ -87,6 +89,10 @@ func resume_web_callback():
 	var reply=await send("/user",{},str(data.access_token),HTTPClient.METHOD_GET)
 	if not reply.ok:fail(reply.message);return
 	data.user=reply.data;data.expires_in=float(data.get("expires_in",3600))
+	# An explicit account link must not resurrect another user on reload.
+	if web_session!=null:
+		var prior=web_session.read(service_url)
+		if not prior.is_empty():web_session.save(service_url,prior,"")
 	password_recovery=str(data.get("type",""))=="recovery"
 	if accept_session(data):status="Elige una nueva contraseña." if password_recovery else "Correo confirmado.";changed.emit()
 
@@ -103,9 +109,13 @@ func _ready():
 			registration_ready = config.get("email_templates_ready", false) == true
 			restricted_delivery = config.get("email_delivery", "project_team_only") == "project_team_only"
 	status = availability_message()
+	if OS.has_feature("web"):
+		web_session=JavaScriptBridge.get_interface("aamixSession")
+		if JavaScriptBridge.eval("!!window.location.hash.match(/(?:^#|&)(?:access_token|error|error_description)=/)",true):
+			resume_web_callback.call_deferred()
+			return
 	_load_remembered()
 	_restore_remembered.call_deferred()
-	resume_web_callback.call_deferred()
 
 func availability_message():
 	if not configured: return "Las cuentas en línea todavía no están habilitadas. Puedes seguir jugando en Partida individual."
@@ -208,7 +218,9 @@ func accept_session(data):
 		remembered_email = str(user.get("email", remembered_email)).strip_edges().to_lower()
 		remembered_name = display_name()
 		_saved_refresh_token = refresh_token
-		_persist_remembered()
+		if not _persist_remembered():
+			remember_me=false
+			storage_error="No se pudo recordar la sesión en este dispositivo."
 	return true
 
 func refresh_session():
@@ -266,7 +278,7 @@ func _session_helper_path():
 	return ""
 
 func remember_available():
-	return not _session_helper_path().is_empty()
+	return web_session!=null or not _session_helper_path().is_empty()
 
 func set_remember_me(enabled, email = "", nickname = ""):
 	if not bool(enabled):
@@ -278,12 +290,20 @@ func set_remember_me(enabled, email = "", nickname = ""):
 	remembered_email = str(user.get("email", email)).strip_edges().to_lower()
 	remembered_name = display_name() if signed_in() else str(nickname).strip_edges()
 	_saved_refresh_token = refresh_token
+	if not signed_in():return true
 	if not _persist_remembered():
 		forget_remembered()
-		return fail("No pudimos guardar Recuérdame de forma segura. Puedes ingresar con tu código.")
+		return fail("No se pudo recordar la sesión en este dispositivo.")
 	return true
 
 func forget_remembered():
+	if web_session!=null and not stored_web_token.is_empty():
+		web_session.save(service_url,stored_web_token,"")
+		stored_web_token=""
+	if user.is_empty():
+		refresh_token=""
+		refresh_retry_at=0
+	storage_error=""
 	remember_me = false
 	remembered_email = ""
 	remembered_name = ""
@@ -310,6 +330,11 @@ func _protect_session(mode, payload):
 
 func _persist_remembered():
 	if not remember_me: return false
+	if web_session!=null:
+		if not web_session.save(service_url,stored_web_token,_saved_refresh_token):return false
+		stored_web_token=_saved_refresh_token
+		storage_error=""
+		return true
 	var record = {"version":1, "service_url":service_url, "email":remembered_email, "name":remembered_name, "refresh_token":_saved_refresh_token}
 	var encrypted = _protect_session("protect", JSON.stringify(record).to_utf8_buffer())
 	if encrypted.is_empty():
@@ -333,6 +358,14 @@ func _persist_remembered():
 	return true
 
 func _load_remembered():
+	if web_session!=null:
+		if not configured:return false
+		var token=web_session.read(service_url)
+		if not token is String or token.is_empty() or token.length()>4096:return false
+		remember_me=true
+		stored_web_token=token
+		_saved_refresh_token=token
+		return true
 	if not FileAccess.file_exists(remembered_session_path) or not remember_available(): return false
 	var file = FileAccess.open(remembered_session_path, FileAccess.READ)
 	if file == null: return false

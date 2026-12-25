@@ -75,6 +75,23 @@
   <script>
     // The browser handles HTTP compression and streaming. Only the calling
     // game instance keeps the result. Never cache session or inventory data.
+    // Opt-in only. Keep the rotating refresh token separate from game data.
+    window.aamixSession = Object.freeze({
+      read(service) {
+        try {return localStorage.getItem('aamix.login.v1:'+service) || '';}
+        catch {return '';}
+      },
+      save(service,previous,token) {
+        try {
+          const key='aamix.login.v1:'+service;
+          // A stale tab must not overwrite a newer login or undo logout.
+          if (previous && localStorage.getItem(key)!==previous) return false;
+          if (token) localStorage.setItem(key,token);
+          else localStorage.removeItem(key);
+          return true;
+        } catch {return false;}
+      }
+    });
     window.aamixTransport = Object.freeze({
       request(url, key, token, body) {
         const result = {done:false, status:0, text:''};

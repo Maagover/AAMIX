@@ -286,7 +286,11 @@ func _ready():
 	add_child(quit_dialog)
 	render()
 
+func _input(event):
+	if mobile_layout and mobile!=null:mobile.gestures.input(self,event)
+
 func _process(delta):
+	if mobile_layout:mobile.gestures.tick(self,delta)
 	update_drag_feedback()
 	refresh_force_badges()
 	if tutorial.active and screen=="table":
@@ -534,10 +538,10 @@ func card(parent, uid, source_zone, p, width = 79, height = 96, selection = fals
 		equipment.offset_top = -33
 		equipment.offset_bottom = -2
 		if mobile_layout:
-			equipment.get_child(0).custom_minimum_size=Vector2(36,49)
-			equipment.offset_left=-38
-			equipment.offset_top=-51
-			equipment.tooltip_text=game.title(object_uid)+" · Mantén pulsado"
+			equipment.get_child(0).custom_minimum_size=Vector2(49,67)
+			equipment.offset_left=-51
+			equipment.offset_top=-69
+			equipment.tooltip_text=game.title(object_uid)+" · Toca para ver la habilidad"
 		image.add_child(equipment)
 	c.tooltip_text = game.title(uid) + " · " + annotation + ("\nMantén pulsado para leer" if mobile_layout else "\nDoble clic para leer")
 	attach_indicator(c, selection)
@@ -547,7 +551,7 @@ func card(parent, uid, source_zone, p, width = 79, height = 96, selection = fals
 		var badge_style = style(ACCENT, BORDER, 5)
 		for edge in ["left", "right", "top", "bottom"]: badge_style.set("content_margin_" + edge, 2.0)
 		badge.add_theme_stylebox_override("panel", badge_style)
-		var mark = str(choice_selected.find(uid) + 1) if game.pending.get("kind") == "reorder" else "✓"
+		var mark = str(choice_selected.find(uid) + 1) if mobile_layout or game.pending.get("kind") == "reorder" else "✓"
 		badge.add_child(label(mark, 17, TEXT))
 		badge.set_meta("selection_badge", true)
 		badge.anchor_left = 1.0
@@ -1174,6 +1178,10 @@ func tap_surface(surface):
 			var payload = tap_selection.duplicate(true)
 			clear_tap_selection()
 			return apply_drop(payload, destination)
+	if mobile_layout and surface.zone=="object" and visible_to_human(surface.uid):
+		clear_tap_selection()
+		open_card_detail(surface.uid)
+		return true
 	var data = drag_payload(surface.uid, surface.zone, surface.card_owner)
 	if data == null: return false
 	clear_tap_selection()
@@ -1358,7 +1366,7 @@ func close_interface(shade):
 			if not node.disabled:node.pressed.emit()
 			return
 	if kind=="result":table_back();return
-	if kind=="generic" and screen=="table" and not game.pending.is_empty():
+	if kind in ["generic","choice"] and screen=="table" and not game.pending.is_empty():
 		choice_dismissed=true;close_overlay(shade);render();return
 	close_overlay(shade)
 
@@ -2253,6 +2261,7 @@ func render_account():
 		note.custom_minimum_size.x = 640
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		outer.add_child(note)
+		mobile.remember_option(outer)
 		outer.add_child(button("Cerrar sesión", account.sign_out, account.busy or collection.busy))
 	else:
 		var tabs = box(outer, false, 10)
@@ -2345,6 +2354,7 @@ func confirm_exit_game():
 	get_tree().quit()
 
 func _notification(what):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mobile!=null:mobile.gestures.reset()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST: exit_game()
 
 func show_notice(title, text):
@@ -2731,7 +2741,7 @@ func unknown_card(code):
 	var center=overlay("detail")
 	var shade=center.get_parent()
 	var outer=box(panel(center),true,14)
-	outer.add_child(centered_label("Carta por descubrir · "+str(code),20,TEXT))
+	outer.add_child(centered_label(str(code),20,TEXT))
 	var back=PanelContainer.new()
 	back.set_meta("unknown_card",true)
 	back.custom_minimum_size=Vector2(272,370)

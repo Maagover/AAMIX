@@ -10,6 +10,7 @@ var builder_empty
 var builder_counts
 var last_screen = ""
 var pack_selection = {}
+var gestures = preload("res://mobile_gestures.gd").new()
 const INK = Color("493720")
 const RESTOS = preload("res://restos_art.gd")
 
@@ -192,7 +193,7 @@ func page(title, back = Callable(), paper = true):
 	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.set_meta("mobile_scroll",true)
-	scroll.follow_focus=true
+	scroll.follow_focus=false
 	outer.add_child(scroll)
 	var shell=sheet(scroll,12) if paper else VBoxContainer.new()
 	b.fill(shell)
@@ -377,7 +378,9 @@ func deck_row(parent, deck, action, caption = "Elegir", selected = false):
 	elif b.screen=="decks":summary+=" · %d Recursos"%resources
 	text(info,summary,15)
 	if room_picker:
-		var select=compact(button(row,"✓" if selected else "○",action,b.collection.busy or b.online.busy,selected),54,24)
+		var select=compact(button(row,"",action,b.collection.busy or b.online.busy,selected),54,24)
+		select.icon=line_icon("M4 12L10 18L20 6" if selected else "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18",22)
+		select.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		select.custom_minimum_size.x=54
 		select.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 		select.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -434,6 +437,7 @@ func account():
 		b.account_field(body,"",b.account.player_id(),"","unused_identity",true)
 		button(body,"Copiar ID",b.copy_player_id)
 		text(body,"Este ID identifica la misma cuenta en PC y celular.",16)
+		remember_option(body)
 		button(body,"Cerrar sesión",b.account.sign_out,b.account.busy or b.collection.busy)
 		space(body,20,true)
 		button(body,"Volver al inicio",b.go_home,false,true)
@@ -447,6 +451,19 @@ func signed_body(title):
 	if not b.account.signed_in(): b.screen="account";account();return null
 	return page(title)
 
+func remember_option(parent):
+	if not b.mobile_layout and not b.account.remember_available():return
+	var option=CheckBox.new()
+	option.text="Recuérdame en este dispositivo"
+	option.custom_minimum_size.y=46
+	option.disabled=b.account.busy
+	option.button_pressed=b.account.remember_me
+	option.toggled.connect(func(enabled):
+		if not b.account.set_remember_me(enabled,b.account_email,b.account_nickname):
+			if is_instance_valid(option):option.set_pressed_no_signal(false))
+	parent.add_child(option)
+	if not b.account.storage_error.is_empty():text(parent,b.account.storage_error,15,true)
+
 func password_form(parent):
 	var recovering=b.account.password_recovery
 	text(parent,"Elige tu nueva contraseña." if recovering else "Ingresa con tu correo y contraseña.",18)
@@ -455,6 +472,7 @@ func password_form(parent):
 	var field=b.account_field(parent,"Nueva contraseña" if recovering else "Contraseña",b.account_password,"Mínimo 8 caracteres","account_password",b.account.busy)
 	if b.account_register or recovering:b.account_field(parent,"Repetir contraseña",b.account_password_confirm,"Repite tu contraseña","account_password_confirm",b.account.busy)
 	field.text_submitted.connect(func(_value):b.submit_password_account())
+	if not recovering and not b.account_register:remember_option(parent)
 	button(parent,"Guardar contraseña" if recovering else ("Crear cuenta" if b.account_register else "Ingresar"),b.submit_password_account,b.account.busy or not b.account.configured,true)
 	if not recovering:
 		button(parent,"Olvidé mi contraseña",func():b.account.request_password_reset(b.account_email),b.account.busy)
@@ -499,7 +517,7 @@ func card_tile(parent,code,amount,width=76,show_name=false):
 		var empty=b.visual_theme.flat(Color("19392fc4"),Color("d2b578"),6)
 		empty.set_content_margin_all(0)
 		picture.add_theme_stylebox_override("normal",empty)
-		picture.tooltip_text="Carta por descubrir"
+		picture.tooltip_text=str(code)
 	var count=text(slot,str(code)+(" · ×%d"%amount if amount>0 else ""),13,true)
 	count.set_meta("reference_text",true)
 	if show_name:text(slot,b.game.catalog[code].nombre,14,true)
@@ -670,18 +688,12 @@ func rewards():
 
 func pack_controls(body,reveal):
 	reveal.custom_minimum_size=Vector2(0,570)
-	var dots=text(body,"",18,true,Color("ffdc87"))
-	dots.set_meta("reference_text",true)
 	var advance=button(body,"Continuar",func():
 		if reveal.animating or reveal.revealed>=reveal.cards.size():return
 		if not reveal.sealed:reveal.slide_card(),false,true)
 	var update=func():
 		if not is_instance_valid(reveal):return
-		var count=reveal.cards.size()
-		var pos=reveal.revealed
 		advance.visible=not reveal.sealed
-		dots.visible=not reveal.sealed
-		dots.text="○  ".repeat(pos)+"●"+"  ○".repeat(count-pos-1) if count<=10 and pos<count else ""
 	reveal.packet_opened.connect(update)
 	reveal.progress_changed.connect(func(_index):update.call())
 	update.call()
@@ -726,7 +738,7 @@ func mission_row(parent,model,action):
 	var controls=b.box(row,true,4)
 	controls.alignment=BoxContainer.ALIGNMENT_CENTER
 	text(controls,"%d / %d"%[model.progress,model.goal],15,true)
-	var claim=compact(button(controls,"✓ Recibido" if claimed else ("Al ganar" if model.has("pending_hint") else "Reclamar"),action,not ready or b.collection.busy,ready),42,15)
+	var claim=compact(button(controls,"Recibido" if claimed else ("Al ganar" if model.has("pending_hint") else "Reclamar"),action,not ready or b.collection.busy,ready),42,15)
 	claim.custom_minimum_size.x=100
 	claim.set_meta("mission_reward_button",true)
 	if b.screen!="missions" or b.rewards.mission_tab=="daily":row.move_child(art,-1)
@@ -740,7 +752,7 @@ func settings():
 	var heading=b.box(body,false,10)
 	heading.add_child(b.asset_image("estetica_v150/configuracion.png",31,31))
 	text(heading,"Configuración",24)
-	for item in [["Juego",b.show_game_settings,"+"],["Sonido",b.show_audio_settings,"♪"],["Visuales",b.show_visual_settings,"◉"]]:
+	for item in [["Juego",b.show_game_settings,"+"],["Sonido",b.show_audio_settings,""],["Visuales",b.show_visual_settings,""]]:
 		route(body,item[0],func():b.close_overlay(shade);item[1].call(),item[2])
 	button(body,"Volver",b.close_overlay.bind(shade),false,true)
 
@@ -751,6 +763,7 @@ func return_settings(shade):
 func challenges():
 	if not b.account.signed_in():b.screen="account";account();return
 	var body=page("Desafío AAMIX",b.open_single)
+	body.set_meta("challenge_body",true)
 	var definition=b.CHALLENGES[b.challenge_page]
 	var state=b.challenge_state(definition.stage)
 	if state.is_empty():
@@ -774,6 +787,7 @@ func challenges():
 		b.challenge_ui.mission_row(body,definition.stage,{"id":"first_victory","title":"Primera victoria","goal":1,"progress":1 if completed else 0,"claimed":completed,"can_claim":false,"reward_packs":definition.reward_packs,"reward_cover":definition.has("reward_cover")})
 		for mission in state.get("missions",[]):b.challenge_ui.mission_row(body,definition.stage,mission)
 		button(body,"Volver a jugar" if completed else "Jugar nivel",b.choose_challenge.bind(definition.stage),b.collection.busy,true)
+	text(page_root,"Desliza hacia los lados para cambiar de nivel",15,true,Color("fff3d9"))
 	var controls=b.box(page_root,false,8)
 	controls.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 	button(controls,"Anterior",challenge_page.bind(-1),b.challenge_page<=0)
@@ -781,7 +795,19 @@ func challenges():
 	button(controls,"Siguiente",challenge_page.bind(1),b.challenge_page>=b.CHALLENGES.size()-1)
 
 func challenge_page(delta):
-	b.challenge_page=clampi(b.challenge_page+delta,0,b.CHALLENGES.size()-1);b.render()
+	if b.screen!="challenges" or not b.overlay_shades.is_empty():return
+	var next=clampi(b.challenge_page+delta,0,b.CHALLENGES.size()-1)
+	if next==b.challenge_page:return
+	b.challenge_page=next
+	b.render()
+	if b.animations_enabled:
+		for content in b.interface_nodes(page_root):
+			if content.has_meta("challenge_body"):
+				content.modulate.a=0.5
+				var tween=content.create_tween().set_parallel(true)
+				var left=content.get_parent().get_theme_stylebox("panel").get_content_margin(SIDE_LEFT)
+				tween.tween_method(func(x):content.position.x=left+x,delta*70.0,0.0,.21).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				tween.tween_property(content,"modulate:a",1.0,.19)
 
 func multiplayer():
 	if not b.account.signed_in():b.screen="account";account();return
@@ -989,12 +1015,25 @@ func popup(title, kind = "detail", tall = false):
 	if tall:
 		var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(0,minf(650,b.get_viewport_rect().size.y-180));scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;outer.add_child(scroll)
 		body=b.box(scroll,true,10);body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	button(outer,"Cerrar",b.close_overlay.bind(shade))
+	if kind!="choice":button(outer,"Cerrar",b.close_overlay.bind(shade))
 	return body
 
 func inspect_linked(shade,uid):
 	if is_instance_valid(shade):b.close_overlay(shade)
 	if b.screen=="table" and b.visible_to_human(uid):b.open_card_detail(uid)
+
+func open_equipment(items):
+	if b.screen!="table" or b.presenting or b.fx.busy or b.modal_blocks_play():return
+	b.clear_tap_selection()
+	if items.size()==1:
+		b.open_card_detail(items[0])
+		return
+	var body=popup("Objetos equipados","inspection_detail",true)
+	var shade=b.overlay_shades.back()
+	for item in items:
+		var carrier=b.game.location(item).get("carrier",-1)
+		if carrier!=-1:
+			button(body,b.game.title(carrier)+" · "+b.game.title(item),inspect_linked.bind(shade,item),false,b.can_activate(item))
 
 func equipment_tabs(body,uid):
 	var location=b.game.location(uid)
@@ -1011,6 +1050,11 @@ func equipment_tabs(body,uid):
 		tab.expand_icon=true
 		tab.add_theme_constant_override("icon_max_width",30)
 		tab.tooltip_text=b.game.title(target)
+	if location.get("player")==b.human and b.game.code(item)=="0123" and not b.can_activate(item):
+		var reason="Disponible en tu turno, cuando puedas activar habilidades."
+		if b.game.definition(ally).tipo_aliado!="Lucha":reason="Pastelito de manjar necesita un Aliado de tipo Lucha."
+		elif b.game.instances[item].get("used",-1)==b.game.turn:reason="Ya usaste Pastelito de manjar en este turno."
+		text(body,reason,17,true)
 	if b.game.actor==b.human and b.can_activate(item) and uid!=item:
 		button(body,"Usar habilidad del objeto",b.use_card_action.bind(item,true),false,true)
 
@@ -1041,13 +1085,19 @@ func choice():
 	var pending=b.game.pending
 	if pending.kind=="counter":return false
 	var body=popup(str(pending.title),"choice",true)
+	body.get_parent().set_meta("choice_scroll",true)
+	b.restore_choice_scroll.call_deferred(body.get_parent(),b.choice_scroll_offset)
+	if pending.kind=="search_hand" and "Pastelito" in pending.title:
+		text(body,"Elige un Aliado de coste 2 o menos para añadirlo a tu mano.",16,true)
 	text(body,"Seleccionadas %d / %d" % [b.choice_selected.size(),int(pending.max)],16,true)
 	var grid=GridContainer.new();grid.columns=3;grid.add_theme_constant_override("h_separation",10);grid.add_theme_constant_override("v_separation",10);body.add_child(grid)
 	for uid in pending.options:
 		var surface=b.card(grid,uid,"choice",b.human,112,152,uid in b.choice_selected)
 		surface.clicked=b.select_choice.bind(uid)
-	if pending.optional:button(body,"Omitir / cancelar",b.skip_choice)
-	button(body,"Confirmar",b.confirm_choice,b.choice_selected.size()<int(pending.min) or b.choice_selected.size()>int(pending.max),true)
+	var footer=body.get_parent().get_parent()
+	var actions=b.box(footer,false,8)
+	if pending.optional:button(actions,"Omitir",b.skip_choice)
+	button(actions,"Confirmar",b.confirm_choice,b.choice_selected.size()<int(pending.min) or b.choice_selected.size()>int(pending.max),true)
 	return true
 
 func fit_tree(node, width):
@@ -1068,7 +1118,7 @@ func fit_tree(node, width):
 		if node is PanelContainer:
 			child_width=maxf(40,width-node.get_theme_stylebox("panel").get_minimum_size().x)
 		if node is ScrollContainer:
-			node.scroll_deadzone=24
+			node.scroll_deadzone=9
 			if not node.has_meta("allow_horizontal_scroll"):node.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 		if node is GridContainer and not node.has_meta("reference_grid"):
 			var largest=0.0

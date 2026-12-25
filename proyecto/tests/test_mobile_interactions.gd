@@ -11,6 +11,21 @@ class InventoryStub:
 		if endpoint=="aamix_events_sync":return []
 		return [HTTPRequest.RESULT_SUCCESS,200,[],JSON.stringify([snapshot]).to_utf8_buffer()]
 
+class SessionStorage:
+	var saved=""
+	func read(_service):return saved
+	func save(_service,previous,value):
+		if previous!="" and previous!=saved:return false
+		saved=value
+		return true
+
+class SessionStub:
+	extends "res://account.gd"
+	func send(path,body,_bearer="",_method=HTTPClient.METHOD_POST):
+		if path=="/token?grant_type=refresh_token" and body.refresh_token=="fake-session":
+			return {"ok":true,"data":{"user":{"id":"00000000-0000-4000-8000-000000000001"},"access_token":"new-access","refresh_token":"rotated","expires_in":3600}}
+		return {"ok":false}
+
 var b
 var checks=0
 var failures=[]
@@ -45,6 +60,9 @@ func icon(caption):
 func touch(caption):
 	var node=find_button(caption);check(node!=null,"Touch target exists: "+caption)
 	if node==null:return
+	await touch_node(node)
+
+func touch_node(node):
 	var at=node.get_global_rect().get_center()
 	Input.emulate_mouse_from_touch=true
 	var event=InputEventScreenTouch.new();event.index=0;event.position=at;event.pressed=true;Input.parse_input_event(event)
@@ -52,6 +70,33 @@ func touch(caption):
 	event=InputEventScreenTouch.new();event.index=0;event.position=at+Vector2(2,2);event.pressed=false;Input.parse_input_event(event)
 	await frames()
 func screen(name):b.screen=name;b.render();await frames()
+func swipe(at,delta):
+	Input.emulate_mouse_from_touch=true
+	var press=InputEventScreenTouch.new();press.index=0;press.position=at;press.pressed=true;Input.parse_input_event(press)
+	await frames(2)
+	for step in range(1,6):
+		var drag=InputEventScreenDrag.new();drag.index=0;drag.position=at+delta*step/5.0;drag.relative=delta/5.0
+		Input.parse_input_event(drag);await frames(2)
+	var release=InputEventScreenTouch.new();release.index=0;release.position=at+delta;release.pressed=false;Input.parse_input_event(release)
+	await frames(4)
+
+func check_scroll(target,context):
+	var view=target.get_parent()
+	while view!=null and not view is ScrollContainer:view=view.get_parent()
+	check(view!=null and view.get_v_scroll_bar().max_value>view.get_v_scroll_bar().page,context+" has overflowing content")
+	var count=b.overlay_shades.size()
+	var point=target.get_global_rect().get_center()
+	await swipe(point,Vector2(2,-125))
+	check(view.scroll_vertical>=110 and b.overlay_shades.size()==count,context+" scrolls from a tile without activating it")
+	var prior=view.scroll_vertical
+	await frames(5)
+	check(view.scroll_vertical>prior,context+" glides after release")
+	var reversal=view.scroll_vertical
+	await swipe(point,Vector2(4,85))
+	check(view.scroll_vertical<reversal,context+" scrolls back down")
+	await swipe(point,Vector2(0,340))
+	await frames(5)
+
 func run():
 	root.size=Vector2i(480,900);root.content_scale_size=Vector2i(480,900)
 	b=load("res://main.tscn").instantiate();root.add_child(b);b.mobile_layout=true;b.compact_layout=true;b.animations_enabled=false;b.automation_pause=true
@@ -64,6 +109,24 @@ func run():
 	await icon("Inicio")
 	b.guest=false
 	await screen("intro");await touch("Iniciar sesión");check(b.screen=="account","Sign-in opens account form")
+	var store=SessionStorage.new()
+	b.account.web_session=store
+	await touch("Recuérdame en este dispositivo")
+	check(b.account.remember_me and store.saved=="","Remembering is opt-in and waits for authentication")
+	await touch("Recuérdame en este dispositivo")
+	check(not b.account.remember_me,"Unchecking revokes opt-in")
+	var auth=SessionStub.new()
+	auth.web_session=store;auth.configured=true
+	var login={"user":{"id":identity},"access_token":"fake-access","refresh_token":"fake-session","expires_in":3600}
+	check(auth.accept_session(login) and store.saved=="","Default login has no persistent credentials")
+	check(auth.set_remember_me(true) and store.saved=="fake-session","Only refresh credential saved")
+	auth.free()
+	auth=SessionStub.new();auth.web_session=store;auth.configured=true
+	check(auth._load_remembered() and not auth.signed_in(),"A stored credential is not an authenticated user")
+	check(await auth._restore_remembered() and store.saved=="rotated" and auth.player_id()==identity,"Restore validates and rotates before entering")
+	auth.configured=false;await auth.sign_out()
+	check(store.saved=="" and not auth._load_remembered(),"Sign out removes remembered session")
+	auth.free()
 	await icon("Inicio");check(b.screen=="intro","Home on signed-out account returns to sign-in options")
 	await touch("Iniciar sesión");await click("Crear cuenta");check(b.account_register,"Registration tab selects registration")
 	check(nodes().any(func(n):return n is LineEdit and n.get_meta("account_field","")=="account_password" and n.secret and n.max_length==128),"Password field is masked and accepts full passwords")
@@ -93,6 +156,13 @@ func run():
 	await frames()
 	await touch("Desafío AAMIX")
 	check(b.screen=="challenges" and find_button("Jugar nivel")!=null,"Challenge displays the unlocked level")
+	b.collection.challenges.append({"stage":2,"unlocked":false,"completed":false,"missions":[]})
+	await swipe(Vector2(330,380),Vector2(-175,12))
+	check(b.challenge_page==1 and nodes().any(func(n):return n.has_meta("locked_challenge")) and find_button("Jugar nivel")==null,"Swipe to locked challenge")
+	await swipe(Vector2(185,360),Vector2(-8,-126))
+	check(b.challenge_page==1,"Vertical movement does not turn a page")
+	await swipe(Vector2(145,340),Vector2(170,5))
+	check(b.challenge_page==0 and find_button("Jugar nivel")!=null,"Reverse swipe returns to first level")
 	await touch("Jugar nivel")
 	check(b.screen=="decks","Choose a challenge deck")
 	await click("Elegir")
@@ -103,6 +173,12 @@ func run():
 	check(b.screen=="account" and b.profiles.current_code()=="0101","Profile reflects saved photo")
 	await touch("Elegir foto de perfil")
 	check(b.profiles.choices.size()==2,"Photo choices open on tap")
+	await click("Cancelar")
+	b.collection.available_avatar_codes=b.profiles.ally_codes()
+	await touch("Elegir foto de perfil")
+	var current_photo=b.profiles.selected_code
+	await check_scroll(b.profiles.choices.values()[4],"Profile")
+	check(b.profiles.selected_code==current_photo,"Dragging leaves photo unchanged")
 	await click("Cancelar")
 	b.collection.busy=true
 	await screen("home");await touch("Misiones")
@@ -118,6 +194,15 @@ func run():
 	await screen("home");await icon("Ajustes");check(b.overlay_shades.any(func(n):return n.get_meta("overlay_kind","")=="configuration"),"Settings icon opens settings")
 	await click("Sonido");check(b.overlay_shades.any(func(n):return n.get_meta("overlay_kind","")=="audio"),"Sound button opens sound controls")
 	await screen("home");await click("Mi Colección");check(b.screen=="cards","Collection button opens collection")
+	var tiles=nodes().filter(func(n):return n.has_meta("mobile_catalog_card"))
+	await check_scroll(tiles[7],"Collection")
+	await touch_node(tiles[7])
+	check(b.overlay_shades.size()==1,"A tap still opens the card")
+	if not b.overlay_shades.is_empty():b.close_overlay(b.overlay_shades.back())
+	b.preview_deck(b.collection.decks[0]);await frames()
+	var preview=b.interface_nodes(b.overlay_shades.back()).filter(func(n):return n.has_meta("mobile_catalog_card"))
+	await check_scroll(preview[4],"Deck preview")
+	await click("Cerrar")
 	await click("Mis Mazos");check(b.cards_tab=="decks","Deck tab opens owned decks")
 	await click("Mis sobres");check(b.screen=="packs","Pack tab opens packs")
 	await touch("Colección");check(b.screen=="cards" and b.cards_tab=="collection","Collection tab returns from packs")
@@ -155,18 +240,39 @@ func run():
 	check(zones.resources.end.y<=zones.graveyard.position.y and zones.resources.position.x<zones.graveyard.get_center().x and zones.resources.end.x>zones.graveyard.get_center().x,"Reserve is above the graveyard")
 	var ally=b.game.spawn("0102",b.human)
 	var item=b.game.spawn("0123",b.human)
+	var option=b.game.spawn("0101",b.human)
+	b.game.players[b.human].deck.push_front(option)
+	var rival=b.game.spawn("0102",b.computer)
+	b.game.players[b.computer].defense.append(rival)
 	b.game.instances[ally].object=item
 	b.game.players[b.human].defense.append(ally)
 	b.game.actor=b.human;b.game.active=b.human;b.game.phase="main";b.game.winner=-1
 	b.game.pending.clear();b.game.payment_request.clear()
 	b.presenting=false;b.render();await frames()
 	check(b.can_activate(item),"Equipped ability is available on a Lucha ally")
+	var opponent=b.targets.filter(func(n):return n.uid==rival and n.zone=="defense")[0]
+	check(opponent.get_child(0) is TextureRect and opponent.get_child(0).rotation==0,"Opponent faces the player")
+	await touch("Pastelito de manjar")
+	check(find_button("Usar habilidad")!=null,"Equipment shortcut opens Pastelito")
+	await click("Cerrar")
+	var equip=b.targets.filter(func(n):return n.uid==item and n.zone=="object")[0]
+	await touch_node(equip)
+	check(find_button("Usar habilidad")!=null,"Object thumbnail opens Pastelito with a tap")
+	await click("Cerrar")
 	var carrier=b.targets.filter(func(n):return n.uid==ally and n.zone=="defense")[0]
 	await click_node(carrier,Vector2.ZERO,true)
 	check(b.overlay_shades.size()==1 and find_button("Usar habilidad del objeto")!=null,"Hold opens just one inspection with equipment")
 	await click("Objeto equipado")
 	check(find_button("Aliado")!=null,"Inspect the equipped object and keep the link to its ally")
-	await click("Usar habilidad")
+	await touch("Usar habilidad")
 	check(b.game.instances[item].used==b.game.turn and not b.can_activate(item),"Activate item once using shared match rules")
+	check(b.game.pending.get("kind")=="search_hand" and find_button("Confirmar")!=null,"Pastelito offers a card search")
+	var choices=b.targets.filter(func(n):return n.zone=="choice" and n.uid==option)
+	check(not choices.is_empty(),"Eligible low-cost ally appears in choice overlay")
+	if not choices.is_empty():
+		await touch_node(choices[0])
+		check(option in b.choice_selected,"Select the ally")
+		await touch("Confirmar")
+		check(option in b.game.players[b.human].hand and b.game.pending.is_empty(),"Pastelito places the selected ally in hand")
 	b.account.access_token="";b.queue_free();await frames()
 	print(JSON.stringify({"mobile_interactions":{"checks":checks,"failures":failures,"remote_writes":0}}));quit(0 if failures.is_empty() else 1)

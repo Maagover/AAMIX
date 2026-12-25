@@ -39,7 +39,7 @@ func drag_pack(view,offset,delta,hold=false):
 	var event=InputEventMouseButton.new();event.button_index=MOUSE_BUTTON_LEFT;event.position=start;event.pressed=true;root.push_input(event,true)
 	if hold:view.started_at-=300
 	motion=InputEventMouseMotion.new();motion.position=start+delta;motion.relative=delta;motion.button_mask=MOUSE_BUTTON_MASK_LEFT;root.push_input(motion,true)
-	if hold:check(view.rotating and view.current.texture==b.asset_texture("dorso.jpg"),"Hold and drag rotates to the back")
+	if hold:check(view.rotating and view.current.texture==view.face and absf(view.angles.x)>.1 and absf(view.angles.x)<.9,"Tilt shows only the front")
 	event=InputEventMouseButton.new();event.button_index=MOUSE_BUTTON_LEFT;event.position=start+delta;event.pressed=false;root.push_input(event,true)
 func run():
 	root.size=Vector2i(480,854);root.content_scale_size=Vector2i(480,854)
@@ -80,6 +80,7 @@ func run():
 	if not missing.is_empty():
 		missing[0].pressed.emit();await frames()
 		check(b.interface_nodes(b.modal_layer).any(func(n):return n is Label and n.text=="?"),"Unknown card detail shows a question mark")
+		check(not b.interface_nodes(b.modal_layer).any(func(n):return n is Label and "Carta por descubrir" in n.text),"Unknown card has no extra caption")
 		await overlay_fits("unknown card")
 	for slot in slots:
 		check(slot.get_parent().get_parent().alignment==BoxContainer.ALIGNMENT_CENTER,"Collection rows are centered")
@@ -94,6 +95,7 @@ func run():
 	await render_screen("packs")
 	b.mobile.prepare_pack("tc");await frames()
 	var preview=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))[0]
+	check(not preview.packet.get_children().any(func(n):return n is Polygon2D),"No persistent tear arrow")
 	for connection in preview.torn.get_connections():preview.torn.disconnect(connection.callable)
 	var tears=[0]
 	preview.torn.connect(func():tears[0]+=1)
@@ -115,8 +117,9 @@ func run():
 	await render_screen("packs")
 	check(b.interface_nodes(b.mobile.page_root).any(func(n):return n is Button and n.text=="Continuar" and b.control_on_screen(n)),"Card reveal can advance by tap")
 	var opened=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))[0]
+	check(not b.interface_nodes(b.mobile.page_root).any(func(n):return n is Label and ("○" in n.text or "●" in n.text)),"No missing progress glyphs")
 	var middle=opened.origin+Vector2(148,201)
-	drag_pack(opened,middle,Vector2(132,0),true)
+	drag_pack(opened,middle,Vector2(400,0),true)
 	await create_timer(.35).timeout
 	check(opened.revealed==0 and opened.current.texture==opened.face,"Rotation returns to the front without advancing")
 	drag_pack(opened,middle,Vector2(-135,0))
