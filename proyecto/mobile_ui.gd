@@ -518,13 +518,13 @@ func card_tile(parent,code,amount,width=76,show_name=false):
 		empty.set_content_margin_all(0)
 		picture.add_theme_stylebox_override("normal",empty)
 		picture.tooltip_text=str(code)
-	var strip=b.box(sheet(slot,3),true,2)
+	var strip=b.box(sheet(slot,3) if show_name else slot,true,2)
 	var ink=Color("fff8e7") if b.dark_theme else Color("251b11")
 	var count=text(strip,str(code)+(" · ×%d"%amount if amount>0 else ""),13,true,ink)
-	count.set_meta("reference_text",true)
+	if show_name:count.set_meta("reference_text",true)
 	if amount>0 and (show_name or b.screen=="cards"):
 		var name_label=emphasize(text(strip,b.game.catalog[code].nombre,14,true,ink))
-		name_label.set_meta("reference_text",true)
+		if show_name:name_label.set_meta("reference_text",true)
 	return slot
 
 func cards():
