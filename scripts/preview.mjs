@@ -30,7 +30,9 @@ export async function preparePreview(root,project,build) {
     ['rewards_ui.gd','func prepare_match(deck_id, challenge_stage = 0, event_battle = false):','if board.account.service_url.is_empty():return board.owned_deck(deck_id).duplicate(true)']
   ]) await patch(file,signature,signature+'\n\t'+guard);
   await patch('mobile_ui.gd','"intro": intro()', '"intro": intro()\n\t\t"fiesta": b.festival_page()');
-  await patch('mobile_ui.gd','for option in [["Partida individual",b.open_single]', 'button(actions,"Fin de Año · 2027",b.festival_home,false,true)\n\tfor option in [["Partida individual",b.open_single]');
+  await patch('mobile_ui.gd','hero(body,196)','hero(body,222)');
+  await patch('mobile_ui.gd','frame.resized.connect(fit_hero.bind(frame,art))','if b.screen=="home":\n\t\tb.festival_access(frame,art)\n\t\treturn\n\tframe.resized.connect(fit_hero.bind(frame,art))');
+  await patch('mobile_ui.gd','b.screen not in ["gift_code","multiplayer"','b.screen not in ["fiesta","gift_code","multiplayer"');
   await patch('mobile_ui.gd','page("Preparar partida",return_to_decks)','page("Fin de Año" if b.pending_match.has("festival") else "Preparar partida",b.festival_home if b.pending_match.has("festival") else return_to_decks)');
   await patch('rewards_ui.gd','func start_opening(kind = "tc", all_packs = false):','func start_opening(kind = "tc", all_packs = false):\n\tif board.account.service_url.is_empty():\n\t\tboard.local_pack(kind,all_packs)\n\t\treturn');
   await patch('rewards_ui.gd','func finish_opening():','func finish_opening():\n\tif board.account.service_url.is_empty():\n\t\tboard.finish_local_pack()\n\t\treturn');

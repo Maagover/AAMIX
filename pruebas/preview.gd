@@ -123,13 +123,54 @@ func claim_festival(i):
 	render()
 	celebrate_reward("¡Misión cumplida!",quest[2],prize_art(i))
 
+const EVENT_DATES="27 dic 2026 – 3 ene 2027"
+
+func festival_masks(dimensions):
+	var art=rewards.EventArt.new().configure(rewards.event_icon(),dimensions,false,animations_enabled)
+	art.set_meta("festival_masks",true)
+	return art
+
+func festival_access(frame,art):
+	var action=button("",festival_home)
+	action.flat=true
+	action.tooltip_text="Evento fin de año"
+	action.set_meta("festival_access",true)
+	for state in ["normal","hover","pressed","disabled"]:
+		action.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	frame.add_child(action)
+	var content=box(action,true,0)
+	content.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.add_child(festival_masks(Vector2(88,82)))
+	for line in [["Evento fin de año",15], [EVENT_DATES,12]]:
+		var caption=centered_label(line[0],line[1],Color("fff2cf") if line[1]==15 else Color.WHITE)
+		if line[1]==15:mobile.emphasize(caption)
+		caption.set_meta("mobile_no_wrap",true)
+		caption.set_meta("reference_text",true)
+		caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		caption.add_theme_color_override("font_outline_color",Color("152122"))
+		caption.add_theme_constant_override("outline_size",4)
+		content.add_child(caption)
+	var layout=func():
+		var width=frame.size.x
+		var ratio=minf(.50,maxf(.27,(width-146.0)/540.0))
+		art.scale=Vector2.ONE*ratio
+		art.position=Vector2((width-150.0-520.0*ratio)*.5,29.0*ratio)
+		art.logo.set_meta("rest_position",Vector2(15,186))
+		art.logo.position.y=186
+		action.size=Vector2(150,126)
+		action.position=Vector2(width-action.size.x,frame.size.y-action.size.y+20)
+	frame.resized.connect(layout)
+	layout.call_deferred()
+
 func festival_page():
 	var body=mobile.page("Fin de Año",go_home,false)
 	body.alignment=BoxContainer.ALIGNMENT_CENTER
+	body.add_child(festival_masks(Vector2(116,94)))
 	var hero=mobile.sheet(body,14)
 	hero.add_theme_stylebox_override("panel",visual_theme.flat(Color("123b39"),Color("dbb779"),16))
 	var top=box(hero,true,6)
-	for line in [["27 DIC 2026   ·   03 ENE 2027",15],["¡Hola, 2027!",34],["%d partidas   /   %d victorias"%[season.played,season.wins],17]]:
+	for line in [["27 DIC 2026   ·   03 ENE 2027",15],["¡Hola, 2027!",34],["AAMIX te desea un hermoso año 2027",17]]:
 		var t=mobile.text(top,line[0],line[1],true,Color("ffe3a2") if line[1]==34 else Color("fff6df"))
 		t.set_meta("reference_text",true)
 	var setup=box(mobile.sheet(body,12),true,9)
@@ -177,7 +218,6 @@ func festival_page():
 			row.add_child(claim)
 	if collection.packs+collection.normal_packs>0 or collection.pending_opening is Dictionary:
 		mobile.button(body,"Mis sobres",func():screen="packs";render())
-	mobile.text(body,"Solo cuentan partidas terminadas en este evento.",14,true,Color("fff6df")).set_meta("reference_text",true)
 
 func local_pack(kind,all_packs):
 	if collection.pending_opening is Dictionary or kind not in ["normal_card","tc"]:return
