@@ -233,7 +233,8 @@ func run():
 	for page in ["trades","friends"]:
 		await screen(page);check_social_layout()
 	b.collection.busy=false;b.social.busy=false
-	await screen("account");b.account.password_recovery=true;b.render();await frames();check(find_button("Guardar contraseña")!=null,"Recovery link session routes to password form")
+	await screen("account");check_social_layout()
+	b.account.password_recovery=true;b.render();await frames();check(find_button("Guardar contraseña")!=null,"Recovery link session routes to password form")
 	b.account.password_recovery=false;b.account_register=false
 	b.tutorial.start();b.tutorial.begin();b.tutorial.active=false;b.game.take_visual_events();b.presenting=false;b.screen="table";b.started=true;b.render();await frames()
 	var stage=b.get_node_or_null("ReferenceBoard");check(stage!=null,"Reference board is rendered")

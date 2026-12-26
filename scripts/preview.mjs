@@ -21,7 +21,7 @@ export async function preparePreview(root,project,build) {
   await patch('web/shell.html',/<title>.*<\/title>/,'<title>AAMIX · Pruebas</title>\n<meta name="robots" content="noindex,nofollow">\n<meta http-equiv="Content-Security-Policy" content="connect-src \'self\' blob: data:">');
   await patch('web/shell.html',/window\.aamixSession =[\s\S]*?(?=const config = \$GODOT_CONFIG)/,'// Offline build. No session storage or RPC bridge.\n    ');
   await patch('web/shell.html','Pulsa para jugar','Entrar a pruebas');
-  await patch('web/shell.html','Juega como invitado o inicia sesión con tu cuenta de PC.','Perfil de prueba · Sin conexión al servidor. Recarga para reiniciar.');
+  await patch('web/shell.html','Juega como invitado o inicia sesión con tu cuenta de PC.','Perfil de prueba · Sin conexión al servidor. Fin de Año · Avance local.');
   // No network calls, including retries. The trial has only local decks.
   for (const [file,signature,guard] of [
     ['collection.gd','func request(endpoint, body):','if account.service_url.is_empty():return fail("Solo disponible en el juego principal")'],
@@ -29,5 +29,12 @@ export async function preparePreview(root,project,build) {
     ['online_match.gd','func request(endpoint,body):','if board.account.service_url.is_empty():return {"ok":false}'],
     ['rewards_ui.gd','func prepare_match(deck_id, challenge_stage = 0, event_battle = false):','if board.account.service_url.is_empty():return board.owned_deck(deck_id).duplicate(true)']
   ]) await patch(file,signature,signature+'\n\t'+guard);
+  await patch('mobile_ui.gd','"intro": intro()', '"intro": intro()\n\t\t"fiesta": b.festival_page()');
+  await patch('mobile_ui.gd','for option in [["Partida individual",b.open_single]', 'button(actions,"Fin de Año · 2027",b.festival_home,false,true)\n\tfor option in [["Partida individual",b.open_single]');
+  await patch('mobile_ui.gd','page("Preparar partida",return_to_decks)','page("Fin de Año" if b.pending_match.has("festival") else "Preparar partida",b.festival_home if b.pending_match.has("festival") else return_to_decks)');
+  await patch('rewards_ui.gd','func start_opening(kind = "tc", all_packs = false):','func start_opening(kind = "tc", all_packs = false):\n\tif board.account.service_url.is_empty():\n\t\tboard.local_pack(kind,all_packs)\n\t\treturn');
+  await patch('rewards_ui.gd','func finish_opening():','func finish_opening():\n\tif board.account.service_url.is_empty():\n\t\tboard.finish_local_pack()\n\t\treturn');
+  await patch('main.gd','game.new_game(-1, match_decks)','game.new_game(-1, match_decks)\n\tcall("track_festival_start",pending_match)');
+  await patch('main.gd',/elif active_challenge_stage>0:\r?\n\t\tif victory:/,'elif call("is_festival_result"):\n\t\tcontrols.add_child(button("Otra partida",Callable(self,"festival_play"),false,true))\n\t\tcontrols.add_child(button("Evento",Callable(self,"festival_home")))\n\telif active_challenge_stage>0:\n\t\tif victory:');
   return draft;
 }

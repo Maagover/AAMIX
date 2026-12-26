@@ -47,7 +47,6 @@ func render_screen():
 	if not board.account.signed_in(): wrapped(body,"Accede a tu cuenta para continuar."); return
 	if not social.pending.is_empty():
 		var pending_row = board.box(body,false,12); pending_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		wrapped(pending_row,"Hay una operación pendiente de confirmación.")
 		pending_row.add_child(board.button("Reintentar",retry,social.busy or locked(),true))
 	if not social.status.is_empty(): wrapped(body,social.status)
 	if not social.loaded: wrapped(body,"Conectando con tus amigos…"); return

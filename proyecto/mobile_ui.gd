@@ -170,7 +170,7 @@ func page(title, back = Callable(), paper = true):
 	if title!="":
 		var floating=b.screen in ["challenges","deck_builder"] or (b.screen=="cards" and b.cards_tab=="collection") or (b.screen=="packs" and b.collection.pending_opening is Dictionary)
 		var compact_head=b.screen in ["shop","missions","event","deck_builder","friends","trades","packs","cards","challenges"]
-		if not floating and b.screen not in ["gift_code","multiplayer","friends","trades"]:
+		if not floating and not (b.screen=="account" and b.account.signed_in()) and b.screen not in ["gift_code","multiplayer","friends","trades"]:
 			center_art(outer,b.asset_image("logo_color.png",156 if compact_head else 224,39 if compact_head else 68,true))
 		var head=b.box(outer if floating else sheet(outer,7),false,7)
 		icon(head,"Volver",b.go_home if not back.is_valid() else back)
@@ -418,7 +418,7 @@ func return_to_decks():
 	b.render()
 
 func account():
-	var body = page("Mi cuenta" if b.account.signed_in() else "Iniciar sesión",b.account_back)
+	var body = social_panel("Mi cuenta",b.account_back) if b.account.signed_in() else page("Iniciar sesión",b.account_back)
 	if b.account.password_recovery:
 		password_form(body);return
 	if b.account.signed_in():
@@ -429,14 +429,13 @@ func account():
 		elif b.collection.available_avatar_codes.is_empty():
 			text(body,"Sin fotos disponibles",16,true)
 			button(body,"Recargar perfil",refresh,b.collection.busy)
-		text(body,b.account.display_name(),26)
-		text(body,str(b.account.user.get("email","")),16)
-		text(body,"Tu ID de jugador",16)
+		text(body,b.account.display_name(),26,true)
+		text(body,str(b.account.user.get("email","")),16,true)
+		text(body,"Tu ID de jugador",16,true)
 		b.account_field(body,"",b.account.player_id(),"","unused_identity",true)
 		button(body,"Copiar ID",b.copy_player_id)
 		remember_option(body)
 		button(body,"Cerrar sesión",b.account.sign_out,b.account.busy or b.collection.busy)
-		space(body,20,true)
 		button(body,"Volver al inicio",b.go_home,false,true)
 		return
 	var tabs = b.box(body,false,8)
