@@ -152,6 +152,26 @@ func run():
 		drag_pack(opened,middle,delta)
 		await create_timer(.35).timeout
 		check(opened.revealed==previous+1,"Directional swipe advances exactly once")
+	var pack_source=["0103","0101","0105","0102","0104","0119","0101","0102","0104","0106"]
+	var sorted=preload("res://pack_reveal.gd").new().configure(b,pack_source,0,true,"sorted",false,"tc",[0,1,5])
+	check(sorted.cards==["0101","0102","0104","0103","0105","0101","0102","0104","0106","0119"],"Singulars close each TC pack independently")
+	check(sorted.new_card_indices==[0,3,9] and pack_source[0]=="0103","Ordering preserves grants and new badges")
+	sorted.free()
+	b.animations_enabled=true
+	b.rewards.opening_in_flight=true
+	b.collection.pending_opening={"kind":"halloween","pack_count":1,"opening_id":"first-singular","cards":["H05"]}
+	await render_screen("packs")
+	b.rewards.opening_in_flight=false
+	var spin=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))[0]
+	check(absf(spin.origin.x+148.0-spin.size.x*.5)<.1 and b.control_on_screen(spin.current),"First Singular centers during container layout")
+	spin.update_singular_pose(.5)
+	check(spin.current.texture!=null and spin.current.texture==b.asset_texture("dorso.jpg"),"Full turn shows the card back halfway")
+	await create_timer(.86).timeout
+	check(not spin.animating and spin.current.texture==spin.face and spin.current.scale==Vector2.ONE,"Full turn settles face up")
+	var settled=spin.current.position
+	await create_timer(.48).timeout
+	check(absf(spin.current.position.y-settled.y)>.1 and spin.current.position.distance_to(spin.origin)<=6.1,"Gentle idle float stays in frame")
+	b.animations_enabled=false
 	b.collection.pending_opening=null
 	b.social.owner_id=identity
 	b.social.loaded=true

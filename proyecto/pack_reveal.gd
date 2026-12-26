@@ -49,12 +49,38 @@ var opening_stage = "sealed"
 var opening_id = ""
 var pack_kind = "tc"
 var singular_shown = false
-var singular_started_at = -1
+const SPIN_SECONDS=.68
+var spinning=false
+var spin_time=0.0
+var float_time=0.0
+var spin_material
+var back_texture
+var shine_material
 var new_card_indices = []
 
 static func normalize_new_indices(values):
 	if not values is Array: return []
 	return values.filter(func(value):return (value is int or value is float) and value>=0 and value<50000 and value==int(value)).map(func(value):return int(value))
+
+static func is_singular(code):
+	return preload("res://deck_rules.gd").canonical(code) in SINGULARS
+
+# Only reorder the presentation. Keep the grant and its original badge indices intact.
+func order_tc_cards():
+	var badges={}
+	for i in new_card_indices:badges[i]=true
+	new_card_indices=[]
+	var ordered=[]
+	for start in range(0,cards.size(),5):
+		var ordinary=[]
+		var special=[]
+		for i in range(start,mini(start+5,cards.size())):
+			if is_singular(cards[i]):special.append(i)
+			else:ordinary.append(i)
+		for i in ordinary+special:
+			if badges.has(i):new_card_indices.append(ordered.size())
+			ordered.append(cards[i])
+	cards=ordered
 
 func configure(owner_board, codes, index = 0, already_open = false, id = "", already_shown = false, kind = "tc", new_indices = []):
 	board = owner_board
@@ -64,6 +90,7 @@ func configure(owner_board, codes, index = 0, already_open = false, id = "", alr
 	opening_id = str(id)
 	pack_kind = str(kind)
 	new_card_indices = normalize_new_indices(new_indices)
+	if pack_kind=="tc":order_tc_cards()
 	set_meta("pack_kind",pack_kind)
 	set_meta("pack_card_count",cards.size())
 	singular_shown = already_shown
@@ -77,7 +104,8 @@ func _ready():
 	rebuild()
 
 func rebuild():
-	if not is_inside_tree() or board == null or animating: return
+	if not is_inside_tree() or board == null or (animating and not spinning): return
+	set_process(false)
 	if is_instance_valid(return_tween):return_tween.kill()
 	dragging=false
 	rotating=false
@@ -158,62 +186,70 @@ func rebuild():
 	if arrival_start>=0 and revealed==0:arrive()
 
 func show_singular_if_needed():
-	if sealed or not preload("res://deck_rules.gd").canonical(cards[revealed]) in SINGULARS or not is_instance_valid(current):return
-	if singular_shown:
-		# Container layout may resize this instance just after _ready. Continue the
-		# existing sweep on its new card node without replaying sound or arrival.
-		if singular_started_at >= 0:
-			var elapsed = float(Time.get_ticks_msec() - singular_started_at) / 1000.0
-			if elapsed < 1.25: apply_singular_visual(elapsed)
-		return
-	singular_shown = true
-	singular_started_at = Time.get_ticks_msec()
-	singular_arrived.emit(opening_id+":"+str(revealed))
-	apply_singular_visual(0.0)
-	board.sound.play_effect("singular")
-
-func apply_singular_visual(elapsed):
+	if sealed or not is_singular(cards[revealed]):return
 	current.set_meta("singular_highlight",cards[revealed])
-	var front_texture=current.texture
-	current.pivot_offset=Vector2(148,201)
-	current.set_meta("singular_spin",true)
-	caption.hide()
-	animating=true
-	var spin=current.create_tween()
-	spin.tween_method(update_singular_pose.bind(front_texture),elapsed,1.25,maxf(1.25-elapsed,.01))
-	spin.tween_callback(func():
-		if is_instance_valid(current):current.texture=front_texture;current.scale=Vector2.ONE
-		if is_instance_valid(layers):
-			for child in layers.get_children():child.show()
-		if is_instance_valid(caption):caption.show()
+	if not singular_shown:
+		singular_shown=true
+		singular_arrived.emit(opening_id+":"+str(revealed))
+		board.sound.play_effect("singular")
+		spinning=board.animations_enabled
+		spin_time=0.0
+		float_time=0.0
+	if not board.animations_enabled:
+		spinning=false
 		animating=false
-	)
-	var shine = ShaderMaterial.new()
-	shine.shader = SingularShader
-	var initial = lerpf(-0.3,1.4,clampf(elapsed / .8,0.0,1.0))
-	shine.set_shader_parameter("shine_progress",initial)
-	current.material = shine
-	var sparkles = Sparkles.new()
-	sparkles.elapsed = elapsed
-	sparkles.position = origin
-	sparkles.size = Vector2(296,402)
+		return
+	set_process(true)
+	if not spinning:return
+	# Rebuild at the current angle when the container assigns its final width.
+	animating=true
+	caption.hide()
+	current.set_meta("singular_spin",true)
+	spin_material=ShaderMaterial.new()
+	spin_material.shader=TurnShader
+	back_texture=board.asset_texture("dorso.jpg")
+	shine_material=ShaderMaterial.new()
+	shine_material.shader=SingularShader
+	var sparkles=Sparkles.new()
+	sparkles.elapsed=spin_time
+	sparkles.position=origin
+	sparkles.size=Vector2(296,402)
 	add_child(sparkles)
-	var sweep = current.create_tween()
-	sweep.tween_method(func(value): shine.set_shader_parameter("shine_progress",value),initial,1.4,maxf(.8-elapsed,.01))
+	update_singular_pose(spin_time/SPIN_SECONDS)
 
-func update_singular_pose(elapsed,front_texture):
-	if not is_instance_valid(current):return
-	var progress=clampf(elapsed/1.25,0.0,1.0)
-	var angle=sin(clampf((elapsed-.15)/.95,0.0,1.0)*TAU)*.61
-	var face=cos(angle)
-	var zoom=1.26
-	if elapsed<.15:zoom=lerpf(1.0,1.26,1.0-pow(1.0-clampf(elapsed/.15,0.0,1.0),2))
-	elif elapsed>1.10:zoom=lerpf(1.26,1.0,clampf((elapsed-1.10)/.15,0.0,1.0))
-	current.scale=Vector2(maxf(absf(face),.025)*zoom,zoom)
-	current.texture=front_texture
+func update_singular_pose(progress):
+	# Both faces project around the same vertical axis. Switch textures edge-on.
+	var angle=TAU*smoothstep(0.0,1.0,progress)
+	var back=cos(angle)<0.0
+	var yaw=wrapf(angle+PI*.5,0.0,PI)-PI*.5
+	spin_material.set_shader_parameter("angles",Vector2(clampf(yaw,-1.558,1.558),0))
+	current.material=spin_material
+	current.texture=back_texture if back else face
+	current.scale=Vector2.ONE*(1.0+.055*sin(PI*progress))
 	for child in current.get_children():
-		if child is CanvasItem:child.visible=face>=0
+		if child is CanvasItem:child.hide()
 	current.set_meta("singular_spin_progress",progress)
+
+func _process(delta):
+	if not is_instance_valid(current) or sealed:return
+	if spinning:
+		spin_time+=delta
+		update_singular_pose(minf(1.0,spin_time/SPIN_SECONDS))
+		if spin_time<SPIN_SECONDS:return
+		spinning=false
+		animating=false
+		current.texture=face
+		current.scale=Vector2.ONE
+		current.material=shine_material
+		for child in current.get_children():
+			if child is CanvasItem:child.show()
+		caption.show()
+		var sweep=current.create_tween()
+		var shine=shine_material
+		sweep.tween_method(func(value):shine.set_shader_parameter("shine_progress",value),-.3,1.4,.36)
+	if animating or dragging or rotating or (is_instance_valid(return_tween) and return_tween.is_running()):return
+	float_time+=delta
+	current.position=origin+Vector2(0,3.0*(cos(float_time*TAU/2.6)-1.0))
 
 func trace_tear():
 	var amount=clampf(absf(travel)/CUT,0,1)
@@ -245,6 +281,7 @@ func reset_pose():
 	angles=Vector2.ZERO
 
 func begin_turn():
+	float_time=0.0
 	rotating=true
 	if turn_material==null:
 		turn_material=ShaderMaterial.new()
@@ -255,6 +292,7 @@ func begin_turn():
 	current.rotation=0
 
 func relax():
+	float_time=0.0
 	return_tween=current.create_tween()
 	if rotating:
 		var target=Vector2.ZERO
@@ -434,7 +472,8 @@ func slide_card(direction=Vector2.RIGHT):
 	tween.tween_property(current,"modulate:a",0.0,.20)
 	await tween.finished
 	revealed += 1
-	singular_shown=false;singular_started_at=-1
+	singular_shown=false
+	set_process(false)
 	animating = false
 	progress_changed.emit(revealed)
 	if revealed >= cards.size():

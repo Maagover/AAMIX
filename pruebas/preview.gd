@@ -117,9 +117,13 @@ func local_pack(kind,all_packs):
 	render()
 	await get_tree().create_timer(.65).timeout
 	var pool=game.catalog.keys().filter(func(code):return str(code).is_valid_int() and str(code).begins_with("01") and game.catalog[code].clase!="Recurso")
+	# The repeatable demo pack always showcases a Singular. No live grants.
+	var demo=kind=="tc" and amount==1
+	var special=pool.filter(func(code):return preload("res://pack_reveal.gd").is_singular(code))
+	if demo:pool=pool.filter(func(code):return not preload("res://pack_reveal.gd").is_singular(code))
 	var cards=[]
 	for n in range(amount*(1 if kind=="normal_card" else 5)):
-		var code=pool.pick_random()
+		var code=special.pick_random() if demo and n==4 else pool.pick_random()
 		cards.append(code)
 		season.extras[code]=season.extras.get(code,0)+1
 		collection.cards[code]+=1
