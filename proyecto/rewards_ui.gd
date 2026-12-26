@@ -60,7 +60,7 @@ func _process(_delta):
 		achievement_shade = null
 		pending_bonus_notices.clear()
 		if is_instance_valid(bonus_toast): bonus_toast.queue_free()
-	if board.collection.loaded and board.screen in ["home", "missions", "event"] and not current.is_empty():
+	if board.collection.loaded and board.screen in ["home", "missions", "event", "fiesta"] and not current.is_empty():
 		board.collection.expire_events()
 		if not pumping and not preparing and not board.collection.busy and not board.account.busy and Time.get_ticks_msec() >= board.collection.event_refresh_tick:
 			board.collection.sync_events()
@@ -157,6 +157,7 @@ func prepare_match(deck_id, challenge_stage = 0, event_battle = false):
 			match_status = "El mazo confirmado no está listo para jugar. Recarga Mis Mazos."
 			return {}
 	prepared_receipt = pending.duplicate(true)
+	if event_battle:prepared_receipt.event_opponent=board.collection.last_reply.get("event_opponent",{})
 	prepared_receipt.merge({"begun":true,"match_id":match_id,"match_deck":deck.duplicate(true),"complete":false,"reported":false,"victory":false},true)
 	prepare_pending = {}
 	match_status = ""
@@ -200,7 +201,7 @@ func pump_receipts():
 		match_status = "" if ok else "Partida pendiente de registro"
 		retry_after = Time.get_ticks_msec() + (0 if ok else 15000)
 	pumping = false
-	if expected_owner == account_owner and board.screen in ["missions","challenges"]: board.render()
+	if expected_owner == account_owner and board.screen in ["missions","challenges","fiesta"]: board.render()
 
 func inventory_changed():
 	if board.collection.loaded and board.collection.owner_id == board.account.player_id() and board.collection.pending_opening == null and not reveal_id.is_empty():
@@ -638,9 +639,17 @@ func render_event(body):
 	intro.set_meta("event_intro", event.id)
 	var card_center = CenterContainer.new()
 	intro.add_child(card_center)
-	var featured = preload("res://event_card_pair.gd").new().configure(board,event.get("featured_cards",[str(event.card_code)]))
-	featured.set_meta("event_featured_card", str(event.card_code))
-	card_center.add_child(featured)
+	if event.id=="fin_2026":
+		card_center.add_child(board.festival_masks(Vector2(138,120)))
+		intro.add_child(board.button("Jugar partida",func():
+			board.selected_event_battle=true
+			board.selected_challenge_stage=0
+			board.screen="decks"
+			board.render(),false,true))
+	else:
+		var featured = preload("res://event_card_pair.gd").new().configure(board,event.get("featured_cards",[str(event.card_code)]))
+		featured.set_meta("event_featured_card", str(event.card_code))
+		card_center.add_child(featured)
 	var text = board.box(intro, true, 7)
 	board.fill(text)
 	text.alignment = BoxContainer.ALIGNMENT_CENTER

@@ -29,14 +29,7 @@ export async function preparePreview(root,project,build) {
     ['online_match.gd','func request(endpoint,body):','if board.account.service_url.is_empty():return {"ok":false}'],
     ['rewards_ui.gd','func prepare_match(deck_id, challenge_stage = 0, event_battle = false):','if board.account.service_url.is_empty():return board.owned_deck(deck_id).duplicate(true)']
   ]) await patch(file,signature,signature+'\n\t'+guard);
-  await patch('mobile_ui.gd','"intro": intro()', '"intro": intro()\n\t\t"fiesta": b.festival_page()');
-  await patch('mobile_ui.gd','hero(body,196)','hero(body,222)');
-  await patch('mobile_ui.gd','frame.resized.connect(fit_hero.bind(frame,art))','if b.screen=="home":\n\t\tb.festival_access(frame,art)\n\t\treturn\n\tframe.resized.connect(fit_hero.bind(frame,art))');
-  await patch('mobile_ui.gd','b.screen not in ["gift_code","multiplayer"','b.screen not in ["fiesta","gift_code","multiplayer"');
-  await patch('mobile_ui.gd','page("Preparar partida",return_to_decks)','page("Fin de Año" if b.pending_match.has("festival") else "Preparar partida",b.festival_home if b.pending_match.has("festival") else return_to_decks)');
   await patch('rewards_ui.gd','func start_opening(kind = "tc", all_packs = false):','func start_opening(kind = "tc", all_packs = false):\n\tif board.account.service_url.is_empty():\n\t\tboard.local_pack(kind,all_packs)\n\t\treturn');
   await patch('rewards_ui.gd','func finish_opening():','func finish_opening():\n\tif board.account.service_url.is_empty():\n\t\tboard.finish_local_pack()\n\t\treturn');
-  await patch('main.gd','game.new_game(-1, match_decks)','game.new_game(-1, match_decks)\n\tcall("track_festival_start",pending_match)');
-  await patch('main.gd',/elif active_challenge_stage>0:\r?\n\t\tif victory:/,'elif call("is_festival_result"):\n\t\tcontrols.add_child(button("Otra partida",Callable(self,"festival_play"),false,true))\n\t\tcontrols.add_child(button("Evento",Callable(self,"festival_home")))\n\telif active_challenge_stage>0:\n\t\tif victory:');
   return draft;
 }

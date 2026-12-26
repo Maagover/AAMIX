@@ -336,5 +336,50 @@ func run():
 		await frames()
 	check(b.game.players[b.human].resources.size()==before_payment-7,"Pays exactly seven resources")
 	check(guitar in b.game.field(b.human) and not b.inspection.is_open(),"Buried Guitarramala enters play")
+	await festival_flow(sample)
 	b.account.access_token="";b.queue_free();await frames()
 	print(JSON.stringify({"mobile_interactions":{"checks":checks,"failures":failures,"remote_writes":0}}));quit(0 if failures.is_empty() else 1)
+
+func festival_flow(sample):
+	b.reset_match()
+	b.guest=false
+	var live=InventoryStub.new()
+	b.collection.queue_free()
+	b.collection=live
+	b.add_child(live)
+	live.account=b.account
+	live.changed.connect(b.collection_changed)
+	var missions=[{"id":"play27","progress":1,"claimed":false},{"id":"win2","progress":1,"claimed":false},{"id":"win7","progress":1,"claimed":false}]
+	var event={"id":"fin_2026","next_stage":7,"missions":missions}
+	sample.merge({"server_time":1,"events_valid_until":500,"events":[event]},true)
+	live.snapshot=sample
+	live.apply_social_inventory(sample)
+	await screen("home")
+	var logo=nodes().filter(func(n):return n.get_meta("home_logo",false))[0]
+	check(absf(logo.get_global_rect().get_center().x-240)<3,"Festival keeps logo centered")
+	await icon("Evento fin de año")
+	check(b.screen=="fiesta","Masks open year-end event")
+	await touch("Jugar partida")
+	check(b.pending_match.get("event_battle",false) and b.pending_match.get("opponent",{}).get("id")=="miku","Event previews assigned challenge deck")
+	sample.merge({"match_id":"test-festival","match_deck":b.play_decks()[0],"event_opponent":b.challenge_opponent(7)},true)
+	event.next_stage=11
+	await b.begin_prepared_match();b.automation_pause=true;await frames()
+	check(b.active_event_battle and b.festival_round and b.active_challenge_stage==0 and b.last_opponent_deck.id=="miku","Start a real event without advancing the challenge")
+	check(live.calls==["aamix_begin_event_match"],"Only use the event endpoint")
+	b.game.winner=b.human;b.game.phase="finished";b.render();await frames()
+	for m in missions:m.progress=2
+	await b.rewards.pump_receipts()
+	b.festival_home();await frames()
+	check(b.season.wins==2 and find_button("Cobrar")!=null,"Confirmed wins unlock the reward")
+	missions[1].claimed=true
+	sample.event_reward={"normal_packs":7};sample.normal_packs=7
+	await touch("Cobrar")
+	check(live.normal_packs==7 and live.calls.back()=="aamix_claim_event_mission","Server grants seven single-card packs")
+	b.festival_home();await frames()
+	check(find_button("Cobrar")==null and b.next_rival().id=="transmision","Claim stays locked and next opponent changes")
+	b.festival_play();await b.begin_prepared_match();b.automation_pause=true;await frames()
+	await b.abandon_match();await frames()
+	check(b.rewards.active_receipt.is_empty(),"Abandoning cannot register a completed event match")
+	b.festival_home()
+	live.events_deadline_tick=0;live.expire_events();await frames()
+	check(b.screen=="home" and not nodes().any(func(n):return n.has_meta("festival_access")),"No festival access after expiry")

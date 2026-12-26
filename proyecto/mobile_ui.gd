@@ -170,7 +170,7 @@ func page(title, back = Callable(), paper = true):
 	if title!="":
 		var floating=b.screen in ["challenges","deck_builder"] or (b.screen=="cards" and b.cards_tab=="collection") or (b.screen=="packs" and b.collection.pending_opening is Dictionary)
 		var compact_head=b.screen in ["shop","missions","event","deck_builder","friends","trades","packs","cards","challenges"]
-		if not floating and not (b.screen=="account" and b.account.signed_in()) and b.screen not in ["gift_code","multiplayer","friends","trades"]:
+		if not floating and not (b.screen=="account" and b.account.signed_in()) and b.screen not in ["fiesta","gift_code","multiplayer","friends","trades"]:
 			center_art(outer,b.asset_image("logo_color.png",156 if compact_head else 224,39 if compact_head else 68,true))
 		var head=b.box(outer if floating else sheet(outer,7),false,7)
 		icon(head,"Volver",b.go_home if not back.is_valid() else back)
@@ -238,6 +238,7 @@ func render_screen():
 	last_screen=b.screen
 	match b.screen:
 		"intro": intro()
+		"fiesta": b.festival_page()
 		"home": home()
 		"single": single()
 		"tutorial": tutorial_intro()
@@ -298,7 +299,7 @@ func home():
 	icon(head,"Ajustes",b.show_configuration)
 	if not b.guest and not b.collection.loaded:inventory_status(body)
 	space(body,22,true).size_flags_stretch_ratio=0.3
-	hero(body,196)
+	hero(body,222 if b.festival_active() else 196)
 	space(body,20)
 	var actions=b.box(body,true,18)
 	actions.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
@@ -307,7 +308,7 @@ func home():
 		var entry=emphasize(button(actions,option[0],option[1],false,option[0]=="Partida individual"))
 		entry.custom_minimum_size.y=64
 		entry.add_theme_font_size_override("font_size",22)
-	if not b.collection.active_events().is_empty():button(actions,"Evento activo",b.rewards.open_screen.bind("event"))
+	if not b.festival_active() and not b.collection.active_events().is_empty():button(actions,"Evento activo",b.rewards.open_screen.bind("event"))
 	space(body,16,true)
 
 func hero(parent,height):
@@ -315,6 +316,9 @@ func hero(parent,height):
 	var art=b.HomeCards.new();art.size=Vector2(520,360)
 	art.featured_texture=b.texture_code("0119");art.resource_texture=b.texture_code("0100")
 	art.logo_texture=b.asset_texture("logo_color.png",true);art.animated=b.animations_enabled;frame.add_child(art)
+	if b.screen=="home" and b.festival_active():
+		b.festival_access(frame,art)
+		return
 	frame.resized.connect(fit_hero.bind(frame,art))
 	fit_hero.call_deferred(frame,art)
 
@@ -404,7 +408,7 @@ func decks():
 
 func versus():
 	if b.pending_match.is_empty(): single();return
-	var body = page("Preparar partida",return_to_decks)
+	var body = page("Fin de Año" if b.pending_match.has("festival") else "Preparar partida",b.festival_home if b.pending_match.has("festival") else return_to_decks)
 	text(body,str(b.pending_match.opponent.nombre),26,true)
 	var center = CenterContainer.new();body.add_child(center)
 	center.add_child(b.deck_cover(b.pending_match.opponent,220,290))
@@ -699,6 +703,7 @@ func pack_controls(body,reveal):
 	update.call()
 
 func select_mission_tab(tab):
+	if tab=="event" and b.festival_active():b.festival_home();return
 	b.rewards.mission_tab=tab
 	b.screen="event" if tab=="event" else "missions"
 	b.render()

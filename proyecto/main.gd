@@ -595,6 +595,7 @@ func render():
 	if mobile_layout: mobile.fit_overlays.call_deferred()
 
 func _render_content():
+	if screen=="fiesta" and not festival_active():screen="home"
 	clear_tap_selection()
 	if screen != "table": clear_turn_banner()
 	var preserved=[]
@@ -629,7 +630,7 @@ func _render_content():
 		node.queue_free()
 	background()
 	sound.halloween_menu = halloween_style_active()
-	sound.halloween_battle = active_event_battle
+	sound.halloween_battle = active_event_battle and not festival_round
 	sound.set_screen(screen, active_challenge_stage > 0, screen == "table" and started and game.winner != -1 and not presenting, rewards.pack_music_suspended())
 	if mobile_layout and mobile.render_screen(): return
 	if screen == "intro":
@@ -1404,15 +1405,21 @@ func start_match(p, fixed_opponent = {}):
 	if not can_enter_play() or p<0 or p>=play_decks().size(): return
 	if selected_challenge_stage>0 and not bool(challenge_state(selected_challenge_stage).get("unlocked",false)): return
 	var opponent = fixed_opponent.duplicate(true)
+	var festival=selected_event_battle and festival_active()
+	if festival:
+		opponent=next_rival()
+		if opponent.is_empty():return
 	if opponent.is_empty() and selected_event_battle: opponent = JSON.parse_string(FileAccess.get_file_as_string("res://data/mazo_halloween.json"))
 	if opponent.is_empty(): opponent = challenge_opponent(selected_challenge_stage) if selected_challenge_stage>0 else game.decklists[deck_rng.randi_range(0,game.decklists.size()-1)].duplicate(true)
 	pending_match = {"deck_id":str(play_decks()[p].id),"stage":selected_challenge_stage,"event_battle":selected_event_battle,"opponent":opponent}
+	if festival:pending_match.festival=true
 	screen = "versus"
 	render()
 
 func begin_prepared_match():
 	if pending_match.is_empty() or rewards.preparing or collection.busy or account.busy: return
 	practice_match=false
+	if pending_match.get("festival",false) and not festival_active():go_home();return
 	var expected_pending = pending_match.duplicate(true)
 	var expected_owner = account.player_id()
 	var p = -1
@@ -1447,13 +1454,14 @@ func begin_prepared_match():
 	active_challenge_stage = selected_challenge_stage
 	active_event_battle = bool(expected_pending.get("event_battle",false))
 	if active_event_battle:
-		var confirmed_opponent = collection.last_reply.get("event_opponent",{})
+		var confirmed_opponent = rewards.prepared_receipt.get("event_opponent",collection.last_reply.get("event_opponent",{}))
 		if confirmed_opponent.is_empty(): return
 		pending_match.opponent = confirmed_opponent.duplicate(true)
 	match_decks[computer] = pending_match.opponent.duplicate(true)
 	last_opponent_deck = match_decks[computer].duplicate(true)
 	if match_decks[computer] == null or match_decks[computer].is_empty(): return
 	game.new_game(-1, match_decks)
+	track_festival_start(pending_match)
 	pending_match = {}
 	announced_turn = 0
 	winner_announced = false
@@ -1619,6 +1627,9 @@ func show_winner():
 		controls.add_child(button("Salir de la sala",online.leave))
 	elif practice_match:
 		controls.add_child(button("Volver",open_single,false,true))
+	elif is_festival_result() and festival_active():
+		controls.add_child(button("Otra partida",festival_play,false,true))
+		controls.add_child(button("Evento",festival_home))
 	elif active_challenge_stage>0:
 		if victory: controls.add_child(button("Siguiente",open_challenges,false,true))
 		else:
@@ -1955,7 +1966,7 @@ func render_single():
 		item.custom_minimum_size.x = 350
 		item.add_child(UIIcons.floating(option[0],230,animations_enabled))
 		item.add_child(button(option[1],option[2],false,true))
-	if event_battle_available():
+	if event_battle_available() and not festival_active():
 		var event_row = box(content,false,12)
 		event_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		var pumpkin = preload("res://pumpkin_icon.gd").new().configure(64)
@@ -2037,6 +2048,7 @@ func open_challenges():
 	render()
 
 func rematch():
+	if is_festival_result():festival_play();return
 	selected_event_battle = active_event_battle
 	selected_challenge_stage = active_challenge_stage
 	for i in range(play_decks().size()):
@@ -2122,6 +2134,7 @@ func open_account():
 	render()
 
 func account_changed():
+	if screen=="fiesta" and not account.signed_in():screen="account"
 	var current = account.player_id()
 	if not current.is_empty():
 		account_code = ""
@@ -2152,16 +2165,18 @@ func account_changed():
 	if screen in ["home", "account", "cards", "deck_builder", "gift", "decks", "single", "challenges", "shop"]: render()
 
 func collection_changed():
+	if screen=="fiesta" and not festival_active():screen="home"
 	if rewards != null: rewards.inventory_changed()
 	var gift_received = collection.loaded and collection.gift != null and screen == "gift"
 	if gift_received: screen = "challenges"
-	if screen in ["home","cards","deck_builder","gift","decks","single","challenges","gift_code","missions","event","packs","shop","versus"] or (mobile_layout and screen=="account" and account.signed_in() and not account.password_recovery and overlay_shades.is_empty()): render()
+	if screen in ["home","cards","deck_builder","gift","decks","single","challenges","gift_code","missions","event","fiesta","packs","shop","versus"] or (mobile_layout and screen=="account" and account.signed_in() and not account.password_recovery and overlay_shades.is_empty()): render()
 	if collection.loaded and collection.last_reply.get("welcome_awarded",false) and not welcome_notified.has(collection.owner_id):
 		welcome_notified[collection.owner_id]=true
 		show_welcome_pack.call_deferred(collection.owner_id)
 	if gift_received: celebrate_reward("¡Tu mazo inicial!","Todo listo para el Desafío AAMIX.",deck_cover_texture(collection.gift.get("deck_id","")))
 
 func reset_match():
+	festival_round=false
 	selected_event_battle = false
 	active_event_battle = false
 	selected_challenge_stage = 0
@@ -2329,6 +2344,7 @@ func halloween_style_active():
 	return collection.active_events().any(func(e):return str(e.get("id",""))=="halloween_2026")
 
 func open_event_battle():
+	if festival_active():festival_home();return
 	if not event_battle_available() or not can_enter_play():return
 	selected_event_battle = true
 	selected_challenge_stage = 0
@@ -2951,6 +2967,7 @@ func online_changed():
 
 func accept_online_state(local_slot,packet = [],old_layout = {},outcome = {}):
 	active_event_battle=false
+	festival_round=false
 	selected_event_battle=false
 	var entering = not started or human != local_slot or active_deck_id != "online"
 	if entering:
@@ -3011,6 +3028,9 @@ func abandon_match():
 	moving_uids.clear()
 	visual_counts.clear()
 	draft.clear()
+	if festival_round and not rewards.active_receipt.is_empty():
+		rewards.receipts.erase(rewards.active_receipt)
+		rewards.active_receipt={}
 	game.winner=computer
 	game.phase="finished"
 	game.pending.clear()
@@ -3197,3 +3217,170 @@ func control_on_screen(control):
 		if parent is Control and parent.clip_contents:rect=rect.intersection(parent.get_global_rect())
 		parent=parent.get_parent()
 	return rect.has_area()
+
+const QUESTS=[
+	["Juega 27 partidas",27,"2.027 Restos","restos",2027],
+	["Gana 2 partidas",2,"7 sobres de carta individual","normal_packs",7],
+	["Gana 7 partidas",7,"2 sobres TC","packs",2]
+]
+var festival_round=false
+var chosen=0
+var season={"played":0,"wins":0,"claimed":[]}
+
+func festival_data():
+	for item in collection.active_events():
+		if item.id=="fin_2026":return item
+	return {}
+
+func festival_active():
+	return not guest and account.signed_in() and not festival_data().is_empty()
+
+func sync_festival():
+	var event=festival_data()
+	season={"played":0,"wins":0,"claimed":[]}
+	for state in event.get("missions",[]):
+		var i=["play27","win2","win7"].find(state.id)
+		if i<0:continue
+		if i==0:season.played=int(state.progress)
+		else:season.wins=maxi(season.wins,int(state.progress))
+		if state.claimed:season.claimed.append(i)
+
+func festival_home():
+	pending_match={}
+	selected_event_battle=false
+	if not festival_active():go_home();return
+	screen="fiesta" if mobile_layout else "event"
+	render()
+
+func next_rival():
+	return challenge_opponent(int(festival_data().get("next_stage",0)))
+
+func festival_play():
+	if not festival_active():go_home();return
+	if festival_round and started and game.winner==-1 and not practice_match:
+		screen="table";render();return
+	if not can_enter_play():return
+	selected_challenge_stage=0
+	selected_event_battle=true
+	start_match(clampi(chosen,0,play_decks().size()-1),next_rival())
+
+func track_festival_start(pending):
+	festival_round=pending.get("festival",false)
+
+func is_festival_result():
+	return festival_round and active_event_battle and not practice_match
+
+func claim_festival(i):
+	if collection.busy or not festival_active() or i in season.claimed:return
+	await rewards.claim_event_mission("fin_2026",["play27","win2","win7"][i])
+
+func progress_for(i):
+	return season.played if i==0 else season.wins
+
+func prize_art(i):
+	if i==0:return rewards.RestosArt.texture()
+	if i==1:return rewards.NormalPackArt.texture(false)
+	return rewards.PackArt.texture(false)
+
+const EVENT_DATES="27 dic 2026 – 3 ene 2027"
+
+func festival_masks(dimensions):
+	var art=rewards.EventArt.new().configure(rewards.event_icon(),dimensions,false,animations_enabled)
+	art.set_meta("festival_masks",true)
+	return art
+
+func festival_access(frame,art):
+	var action=button("",festival_home)
+	action.flat=true
+	action.tooltip_text="Evento fin de año"
+	action.set_meta("festival_access",true)
+	for state in ["normal","hover","pressed","disabled"]:
+		action.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	frame.add_child(action)
+	var content=box(action,true,0)
+	content.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.add_child(festival_masks(Vector2(88,82)))
+	for line in [["Evento fin de año",15], [EVENT_DATES,12]]:
+		var caption=centered_label(line[0],line[1],Color("fff2cf") if line[1]==15 else Color.WHITE)
+		if line[1]==15:mobile.emphasize(caption)
+		caption.set_meta("mobile_no_wrap",true)
+		caption.set_meta("reference_text",true)
+		caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		caption.add_theme_color_override("font_outline_color",Color("152122"))
+		caption.add_theme_constant_override("outline_size",4)
+		content.add_child(caption)
+	var layout=func():
+		var width=frame.size.x
+		var ratio=minf(.50,width/540.0)
+		art.scale=Vector2.ONE*ratio
+		art.position=Vector2((width-520.0*ratio)*.5,29.0*ratio)
+		art.logo.set_meta("rest_position",Vector2(15,186))
+		art.logo.position.y=186
+		action.size=Vector2(150,126)
+		action.position=Vector2(width-action.size.x,frame.size.y-action.size.y+20)
+	frame.resized.connect(layout)
+	layout.call_deferred()
+
+func festival_page():
+	sync_festival()
+	var body=mobile.page("Fin de Año",go_home,false)
+	body.alignment=BoxContainer.ALIGNMENT_CENTER
+	body.add_child(festival_masks(Vector2(116,94)))
+	var hero=mobile.sheet(body,14)
+	hero.add_theme_stylebox_override("panel",visual_theme.flat(Color("123b39"),Color("dbb779"),16))
+	var top=box(hero,true,6)
+	for line in [["27 DIC 2026   ·   03 ENE 2027",15],["¡Hola, 2027!",34],["AAMIX te desea un hermoso año 2027",17]]:
+		var t=mobile.text(top,line[0],line[1],true,Color("ffe3a2") if line[1]==34 else Color("fff6df"))
+		t.set_meta("reference_text",true)
+	var setup=box(mobile.sheet(body,12),true,9)
+	mobile.text(setup,"Rival aleatorio del Desafío AAMIX",17,true)
+	var picker=OptionButton.new()
+	picker.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	picker.custom_minimum_size.y=46
+	for deck in play_decks():picker.add_item("Tu mazo · "+str(deck.nombre))
+	chosen=clampi(chosen,0,maxi(0,play_decks().size()-1))
+	if picker.item_count>0:picker.select(chosen)
+	picker.item_selected.connect(func(i):chosen=i)
+	setup.add_child(picker)
+	var resume=festival_round and started and game.winner==-1 and not practice_match
+	picker.disabled=resume
+	if picker.item_count==0:
+		picker.hide()
+		mobile.button(setup,"Elegir mazo inicial",open_challenges,false,true)
+	else:
+		mobile.button(setup,"Continuar partida" if resume else "Jugar partida",festival_play,collection.busy or rewards.preparing,true)
+	for i in range(QUESTS.size()):
+		var quest=QUESTS[i]
+		var row=box(mobile.sheet(body,11),false,10)
+		row.alignment=BoxContainer.ALIGNMENT_CENTER
+		var art=TextureRect.new()
+		art.texture=prize_art(i)
+		art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art.custom_minimum_size=Vector2(50,66)
+		row.add_child(art)
+		var words=box(row,true,4)
+		fill(words)
+		words.alignment=BoxContainer.ALIGNMENT_CENTER
+		mobile.emphasize(mobile.text(words,quest[0],17))
+		mobile.text(words,quest[2],15)
+		var bar=ProgressBar.new()
+		bar.max_value=quest[1];bar.value=progress_for(i);bar.show_percentage=false
+		bar.custom_minimum_size.y=7
+		bar.add_theme_stylebox_override("background",visual_theme.flat(Color("c6c5ae"),Color.TRANSPARENT,4))
+		bar.add_theme_stylebox_override("fill",visual_theme.flat(Color("299978"),Color.TRANSPARENT,4))
+		words.add_child(bar)
+		if i in season.claimed or progress_for(i)<quest[1]:
+			var state=centered_label("Recibido" if i in season.claimed else "%d / %d"%[progress_for(i),quest[1]],16,TEXT)
+			state.custom_minimum_size.x=85
+			state.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			row.add_child(state)
+		else:
+			var claim=button("Cobrar",claim_festival.bind(i),collection.busy,true)
+			claim.custom_minimum_size=Vector2(86,46)
+			claim.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+			row.add_child(claim)
+	if collection.packs+collection.normal_packs>0 or collection.pending_opening is Dictionary:
+		mobile.button(body,"Mis sobres",func():screen="packs";render())
+
