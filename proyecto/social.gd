@@ -67,7 +67,7 @@ func mutate(endpoint, payload):
 	if busy: return false
 	var signature = endpoint+JSON.stringify(payload)
 	if not pending.is_empty() and pending.signature != signature:
-		status = "Reintenta primero la operación pendiente para recuperar su confirmación."; changed.emit(); return false
+		status = "Pendiente de confirmación"; changed.emit(); return false
 	if pending.is_empty(): pending = {"endpoint":endpoint,"payload":payload.duplicate(true),"signature":signature,"id":board.collection.request_id()}
 	return await retry_pending()
 func retry_pending():
@@ -87,7 +87,7 @@ func request(endpoint, payload, quiet = false):
 	if generation != expected_generation or who != board.account.player_id(): return false
 	busy = false
 	if error != OK or reply.is_empty() or reply[0] != HTTPRequest.RESULT_SUCCESS:
-		status = "No pudimos confirmar la respuesta. Reintenta; la operación no se duplicará."; changed.emit(); return false
+		status = "Pendiente de confirmación"; changed.emit(); return false
 	var body = JSON.parse_string(reply[3].get_string_from_utf8())
 	var code = int(reply[1])
 	if code < 200 or code >= 300:
@@ -96,7 +96,7 @@ func request(endpoint, payload, quiet = false):
 		if endpoint != "aamix_social_sync" and code >= 400 and code < 500 and code not in [408,429]: pending = {}; next_poll = 0
 		changed.emit(); return false
 	if not body is Dictionary or str(body.get("user_id", "")) != who or not body.get("friends") is Array:
-		status = "El servicio devolvió una respuesta inesperada. Reintenta para confirmarla."; changed.emit(); return false
+		status = "Pendiente de confirmación"; changed.emit(); return false
 	last_reply = body.duplicate(true)
 	var clean = body.duplicate(true); clean.erase("inventory"); clean.erase("room"); clean.erase("trade_id")
 	var altered = not loaded or clean != data

@@ -149,7 +149,7 @@ func prepare_match(deck_id, challenge_stage = 0, event_battle = false):
 				deck = owned.duplicate(true)
 				break
 	if match_id.is_empty() or deck.is_empty() or str(deck.get("id", "")) != str(deck_id):
-		match_status = "No pudimos confirmar el mazo de la partida. Reintenta para recuperar la confirmación."
+		match_status = "Mazo sin confirmar"
 		return {}
 	if deck.get("custom", false) == true:
 		var validation = preload("res://deck_rules.gd").validate(deck,board.game.catalog)
@@ -197,7 +197,7 @@ func pump_receipts():
 			if reward_packs > 0 and expected_owner == account_owner:
 				pending_challenge_rewards.append({"owner":expected_owner,"packs":reward_packs,"stage":receipt.challenge_stage})
 	if expected_owner == account_owner:
-		match_status = "" if ok else "No pudimos registrar la partida. Conserva el juego abierto y pulsa Reintentar en Misiones."
+		match_status = "" if ok else "Partida pendiente de registro"
 		retry_after = Time.get_ticks_msec() + (0 if ok else 15000)
 	pumping = false
 	if expected_owner == account_owner and board.screen in ["missions","challenges"]: board.render()
@@ -218,6 +218,9 @@ func open_screen(name):
 	if name in ["missions", "event"] and not board.collection.busy: board.collection.load_inventory()
 
 func render_screen():
+	if board.screen=="event" and board.collection.active_events().is_empty():
+		board.screen="missions"
+		mission_tab="daily"
 	if board.guest or not board.account.signed_in():
 		board.screen = "account"
 		board.render_account()
@@ -350,25 +353,31 @@ func show_code_reward(reply, heading = ""):
 	body.custom_minimum_size = Vector2(710, 330)
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.add_child(board.centered_label(title, 35, board.GOLD))
-	var row = board.box(body, false, 24)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	for item in items:
+	var row
+	var compact=board.mobile_layout and items.size()>2
+	var width=110 if compact else 178
+	for i in range(items.size()):
+		var item=items[i]
+		if i%3==0:
+			row=board.box(body,false,10)
+			row.alignment=BoxContainer.ALIGNMENT_CENTER
 		var column = board.box(row, true, 10)
-		column.custom_minimum_size.x = 184
+		column.custom_minimum_size.x = width
 		column.set_meta("gift_reward_kind", item.kind)
 		column.set_meta("gift_reward_amount", item.amount)
 		var texture = item.texture
-		var picture = board.profiles.avatar(item.code,180) if item.kind == "avatar" else (GiftCardImage.new() if texture != null and texture.get_meta("printed_card", false) else TextureRect.new())
+		var picture = board.profiles.avatar(item.code,width) if item.kind == "avatar" else (GiftCardImage.new() if texture != null and texture.get_meta("printed_card", false) else TextureRect.new())
 		if item.kind != "avatar": picture.texture = texture
-		picture.custom_minimum_size = Vector2(180, 200)
+		picture.custom_minimum_size = Vector2(width, 148 if compact else 200)
 		if item.kind != "avatar":
 			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		picture.set_meta("reward_icon", true)
 		column.add_child(picture)
-		var caption = board.centered_label(item.caption, 20, board.TEXT)
-		caption.custom_minimum_size.x = 184
+		if board.animations_enabled:board.interface_motion.prize.call_deferred(picture,i)
+		var caption = board.centered_label(item.caption, 15 if compact else 20, board.TEXT)
+		caption.custom_minimum_size.x = width
 		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(caption)
 	var controls = board.box(body, false)
@@ -429,8 +438,6 @@ func claim_mission(mission_id = "play_one"):
 			show_code_reward(reply,"Foto ya obtenida" if reply.get("already_claimed",false) else "¡Misión cumplida!"); return
 		var reward = reward_details(reply)
 		var description = reward.caption
-		if reward.kind == "restos": description += "\nDisponibles en la Tienda."
-		else: description += "\nEn Mis sobres."
 		board.celebrate_reward("Recompensa ya obtenida" if reply.get("already_claimed", false) else "¡Misión cumplida!",description,reward.texture)
 
 func render_packs(body):
@@ -445,7 +452,7 @@ func render_packs(body):
 		if valid:
 			for code in codes: valid = valid and board.game.catalog.has(code)
 		if not valid:
-			centered(body,"No pudimos mostrar las cartas del sobre. Usa el icono de recarga.",22)
+			centered(body,"Sobre pendiente de sincronización",22)
 			return
 		if reveal_id != str(pending.opening_id):
 			reveal_id = str(pending.opening_id)
@@ -478,6 +485,7 @@ func render_packs(body):
 			for code in amounts:
 				var column=board.box(row,true,4)
 				var image=board.catalog_image(code,155,215);column.add_child(image)
+				if board.animations_enabled and row.get_child_count()<=8:board.interface_motion.prize.call_deferred(image,row.get_child_count()-1)
 				column.add_child(board.centered_label("×%d" % amounts[code],18,board.TEXT))
 				if code in new_codes:
 					var badge=PackReveal.NewBadge.new();badge.position=Vector2(129,2);badge.size=Vector2(24,24);image.add_child(badge)
@@ -599,10 +607,10 @@ func render_mission_tabs(parent):
 	var tabs = board.box(parent, false, 12)
 	for item in [["Misiones diarias", "daily"], ["Misiones históricas", "lifetime"], ["Evento", "event"]]:
 		var is_event = item[1] == "event"
+		if is_event and board.collection.active_events().is_empty():continue
 		var active = board.screen == "event" if is_event else board.screen == "missions" and mission_tab == item[1]
-		var tab = board.button(item[0], change_mission_tab.bind(item[1]), is_event and board.collection.active_events().is_empty(), active)
+		var tab = board.button(item[0], change_mission_tab.bind(item[1]), false, active)
 		tab.set_meta("mission_tab", item[1])
-		if is_event and tab.disabled: tab.tooltip_text = "No hay un evento activo"
 		tabs.add_child(board.fill(tab))
 
 func change_mission_tab(tab):

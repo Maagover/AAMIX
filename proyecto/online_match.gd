@@ -471,7 +471,7 @@ func request(endpoint,body):
 		var messages = {"AAMIX_ROOM_UNAVAILABLE":"Esa sala ya no está disponible para unirse.","AAMIX_INVALID_ROOM":"No encontramos una sala disponible con ese código.","AAMIX_ROOM_FORBIDDEN":"La sala ya no está disponible para tu cuenta.","AAMIX_ROOMS_FULL":"Todas las salas están ocupadas. Inténtalo en un momento.","AAMIX_UNOWNED_DECK":"Elige uno de tus mazos obtenidos.","AAMIX_ALREADY_IN_ROOM":"Ya tienes una sala. Usa Retomar sala.","AAMIX_STALE_REVISION":"La partida avanzó. Estamos sincronizando…","AAMIX_NOT_YOUR_TURN":"Espera tu turno.","AAMIX_ACTION_PENDING":"Confirmando la jugada anterior…","AAMIX_ROOM_EXPIRED":"La sala expiró. Puedes crear otra partida."}
 		messages.merge(board.collection.custom_deck_errors(),true)
 		messages["AAMIX_RULESET_MISMATCH"] = "Esta sala usa otra versión de las reglas. Ambos jugadores deben actualizar AAMIX a la versión 1.3."
-		status = messages.get(last_error,"No pudimos completar esta acción. Reintenta para recuperar tu sala.")
+		status = messages.get(last_error,"Pendiente de confirmación")
 		if data is Dictionary and str(data.get("code", "")) == "PGRST202": status = "El servicio de Multijugador necesita la actualización de AAMIX 1.3. Inténtalo de nuevo en un momento."
 		connection_failed(false)
 		return {"ok":false}

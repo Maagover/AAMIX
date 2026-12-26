@@ -72,7 +72,7 @@ func request(endpoint, payload):
 		await board.get_tree().process_frame
 	if who != board.account.player_id(): sending = false; return false
 	if social.busy or social.refreshing_inventory or board.collection.busy or board.account.busy:
-		sending = false; social.status = "La conexión sigue ocupada. Reintenta en un momento."; board.render(); return false
+		sending = false; social.status = "Sincronizando…"; board.render(); return false
 	var ok = await social.mutate(endpoint,payload)
 	sending = false
 	if who != board.account.player_id(): return false

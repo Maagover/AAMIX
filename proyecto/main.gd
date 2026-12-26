@@ -513,7 +513,7 @@ func card(parent, uid, source_zone, p, width = 79, height = 96, selection = fals
 		if ability_target: annotation += " · OBJETIVO"
 	elif d.clase == "Recurso": annotation = "RECURSO"
 	else: annotation = "Coste %d · %s" % [int(d.coste), d.clase]
-	if d.clase == "Aliado" and game.instances[uid].object != -1:
+	if source_zone!="choice" and d.clase == "Aliado" and game.instances[uid].object != -1:
 		var object_uid = game.instances[uid].object
 		var equipment = Surface.new()
 		equipment.board = self
@@ -980,14 +980,15 @@ func use_card_action(uid, ability):
 	if not overlay_shades.is_empty():close_overlay(overlay_shades.back())
 	if ability:
 		if game.actor==human and can_activate(uid):perform(game.activate.bind(uid))
-	else:request_card(uid)
+	else:
+		inspection.close()
+		request_card(uid)
 
 
 func action_bar(parent):
 	var v = box(parent, true, 6)
 	if tutorial.active:
 		tutorial.render_actions(v);return
-	v.add_child(label("ACCIONES", 11, MUTED))
 	var instruction = label("", 15, MINT)
 	instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	instruction.custom_minimum_size.x = 305 if compact_layout else 385
@@ -1001,7 +1002,7 @@ func action_bar(parent):
 	if online.in_match() and online.waiting_action():
 		instruction.text = online.status
 	elif presenting:
-		instruction.text = "Resolviendo el movimiento de las cartas…"
+		instruction.text = ""
 	elif not game.payment_request.is_empty() and yours:
 		instruction.text = "%s: arrastra %d Recurso(s) más a PAGADAS." % [game.title(game.payment_request.uid), int(game.payment_request.cost) - game.reserved[human].size()]
 		if game.payment_request.get("kind", "") == "ability":
@@ -1010,9 +1011,9 @@ func action_bar(parent):
 	elif not game.pending.is_empty():
 		if yours and game.pending.kind == "end_discard": instruction.text = "Arrastra %d carta(s) de tu Mano al Cementerio para quedar con ocho." % int(game.pending.max)
 		elif yours and game.pending.kind == "limit_keep": instruction.text = "Escuela de Vuelo: descarta %d Aliado(s) al Cementerio para quedar con cuatro." % (game.field(human).size() - 4)
-		else: instruction.text = "Completa la elección de cartas." if yours else "El rival está eligiendo sus cartas…"
+		else: instruction.text = "" if yours else "El rival está eligiendo sus cartas…"
 	elif not yours:
-		instruction.text = "El rival está jugando. Puedes consultar tus cartas con doble clic."
+		instruction.text = ""
 	else:
 		match game.phase:
 			"setup":
@@ -1020,21 +1021,22 @@ func action_bar(parent):
 				controls.add_child(button("Cambiar mano", change_hand, game.changes[human] >= 2))
 				controls.add_child(button("Conservar mano", keep_hand, false, true))
 			"resource":
-				instruction.text = "Arrastra un Recurso de tu Mano a RECURSOS."
+				instruction.text = "Puedes jugar un Recurso."
 				controls.add_child(button("Continuar sin Recurso", skip_resource, false, true))
 			"main":
-				instruction.text = "Arrastra cartas para jugarlas o Aliados a ATAQUE. Los Eventos se sueltan sobre el tablero o su objetivo."
+				instruction.text = ""
 				controls.add_child(button("Declarar ataque (%d)" % draft.size(), declare_attack, draft.is_empty(), true))
 				controls.add_child(button("Robar y terminar", finish_turn, false, true))
 			"blocks":
 				instruction.text = "Arrastra cada defensor sobre el atacante que bloqueará."
 				controls.add_child(button("Confirmar bloqueos", finish_blocks, false, true))
 			"events":
-				instruction.text = "Puedes responder con Eventos sobre el tablero o su objetivo, antes del daño."
+				instruction.text = "Puedes jugar Eventos antes del daño."
 				controls.add_child(button("Pasar daño", pass_priority, false, true))
 			"after_combat":
-				instruction.text = "Arrastra tu Mazo a tu Mano para robar y terminar."
+				instruction.text = ""
 				controls.add_child(button("Robar y terminar", finish_turn, false, true))
+	instruction.visible=not instruction.text.is_empty()
 	if not presenting and yours and game.payment_request.is_empty() and not game.reserved[human].is_empty(): controls.add_child(button("Devolver pago (%d)" % game.reserved[human].size(), cancel_payment))
 	if not game.error.is_empty():
 		var error_text = label(game.error, 13, GOLD)
@@ -1072,10 +1074,21 @@ func valid_target(source, target):
 	if game.code(source) == "0133": return target in game.all_permanents()
 	return false
 
+# A thumbnail is part of its ally's hit area during play. The separate
+# target picker still permits deliberately choosing the equipment.
+func preferred_destination(data,destination):
+	if destination.zone!="object" or data.get("from","") not in ["hand","graveyard"]:return destination
+	var source=data.get("uid",-1)
+	var carrier=game.location(destination.get("target",-1)).get("carrier",-1)
+	if not game.instances.has(source) or not valid_target(source,carrier):return destination
+	var loc=game.location(carrier)
+	return {"zone":loc.zone,"owner":loc.player,"target":carrier,"card":true}
+
 func can_drop(data, destination):
 	if online.in_match() and online.waiting_action(): return false
 	if presenting or fx.busy or screen != "table": return false
 	if typeof(data) != TYPE_DICTIONARY or not data.has("kind") or not data.has("owner") or data.owner != human or game.actor != human or game.winner != -1 or not started: return false
+	destination=preferred_destination(data,destination)
 	if tutorial.active and not tutorial.allows_drop(data,destination):return false
 	var z = destination.zone
 	var p = destination.owner
@@ -1112,6 +1125,7 @@ func can_drop(data, destination):
 
 func apply_drop(data, destination):
 	if not can_drop(data, destination): return false
+	destination=preferred_destination(data,destination)
 	var source_uid=int(data.get("uid",-1))
 	if source_uid!=-1 and game.location(source_uid).get("zone","") in ["hand","graveyard"] and game.pending.is_empty():
 		var requested_target=destination.get("target",-1)
@@ -1178,6 +1192,10 @@ func tap_surface(surface):
 			var payload = tap_selection.duplicate(true)
 			clear_tap_selection()
 			return apply_drop(payload, destination)
+	if mobile_layout and surface.zone in ["graveyard","burned"] and surface.clicked.is_valid():
+		clear_tap_selection()
+		surface.clicked.call()
+		return true
 	if mobile_layout and surface.zone=="object" and visible_to_human(surface.uid):
 		clear_tap_selection()
 		open_card_detail(surface.uid)
@@ -1187,7 +1205,6 @@ func tap_surface(surface):
 	clear_tap_selection()
 	tap_selection = data.duplicate(true)
 	highlight_destinations(tap_selection)
-	if is_instance_valid(drag_hint): drag_hint.text = "Toca el destino resaltado. Mantén pulsada una carta para leerla."
 	return true
 
 func highlight_destinations(data):
@@ -1252,7 +1269,11 @@ func forward_drag_from(control, holder):
 func mouse_surface():
 	var node = get_viewport().gui_get_hovered_control()
 	while node != null:
-		if node in targets: return node
+		if node in targets:
+			if node.zone=="object" and not current_drag.is_empty() and preferred_destination(current_drag,node.descriptor()).zone!="object":
+				node=node.get_parent()
+				continue
+			return node
 		node = node.get_parent()
 	return null
 
@@ -1272,13 +1293,13 @@ func update_drag_feedback():
 		if source_match: paint_indicator(node, "source")
 	hovered_target = target
 	if not is_instance_valid(target):
-		if is_instance_valid(drag_hint): drag_hint.text = "Suelta sobre una zona o carta resaltada."
+		if is_instance_valid(drag_hint): drag_hint.text = ""
 		return
 	if current_drag.get("uid", -1) != -1 and target.uid == current_drag.uid: return
 	var allowed = can_drop(current_drag, target.descriptor())
 	paint_indicator(target, "hover" if allowed else "invalid")
 	if is_instance_valid(drag_hint):
-		drag_hint.text = "Suelta para aplicar la acción." if allowed else "Ese destino no admite esta carta."
+		drag_hint.text = "" if allowed else "Destino no válido"
 		drag_hint.add_theme_color_override("font_color", TARGET_COLOR if allowed else INVALID_COLOR)
 
 func overlay(kind = "generic"):
@@ -1564,7 +1585,7 @@ func show_help():
 	var t = RichTextLabel.new()
 	t.custom_minimum_size = Vector2(970, 585)
 	t.add_theme_font_size_override("normal_font_size", 19)
-	t.text = "ACCIONES Y ZONAS\nEl panel Acciones reúne las instrucciones y los botones junto al registro. El Dominio es compartido y queda al centro de la mesa. Pagadas, Mazo y Recursos se ordenan de arriba hacia abajo. Cementerio y Quemadas tienen casillas separadas; Ver abre su contenido.\n\nINDICADORES\nDorado: carta de origen o seleccionada. Verde: destino válido bajo el cursor. Rojizo: destino no permitido. Las búsquedas muestran una marca y el reordenamiento muestra números.\n\nLECTURA Y REGISTRO\nHaz doble clic sobre una carta visible para ampliarla. Esc cierra el detalle. El registro compacto se puede ampliar desde su botón.\n\nRECURSOS Y PAGOS\nMano → Recursos: baja tu Recurso al empezar el turno. Si no tienes Recursos en Mano, se pasa a Acciones automáticamente después de reagrupar.\nRecursos → Pagadas: prepara el pago de una carta. También puedes arrastrar primero la carta y pagar después, moviendo los Recursos que pide.\nUn Recurso preparado y sin gastar puede volver de Pagadas a Recursos. Los ya gastados se reagrupan en tu siguiente turno.\n\nJUGAR Y COMBATIR\nMano → Defensa: juega un Aliado.\nMano → Aliado propio: equipa un Objeto.\nMano → Dominio: reemplaza el Dominio activo.\nMano → tablero o sobre un objetivo válido: juega un Evento, pagando su coste. No requiere una zona propia.\nDefensa → Ataque: prepara tus atacantes. Puedes devolverlos a Defensa antes de pulsar Declarar ataque.\nDefensor → Atacante rival: asigna un bloqueo. Puedes cambiarlo arrastrando sobre otro atacante, o quitarlo volviendo a tu línea de Defensa. Haz doble clic en una carta para consultar su bloqueo.\nMazo → Mano: roba y termina el turno. También puedes usar el botón.\nMano → Cementerio: descarta cuando superas ocho al terminar.\nEscuela de Vuelo: arrastra al Cementerio los Aliados que no conservarás.\n\nHABILIDADES ACLARADAS\nBigotes → tu Mazo: busca un Objeto una vez en cada turno de su dueño.\nOscarksss → tu Mazo: con tres en juego, busca a Papito en Mazo o Cementerio.\nPastelito de manjar → tu Mazo: si el portador es Lucha, busca un Aliado de Coste 2 o menos, una vez por turno propio. También puedes usar la habilidad desde el detalle.\nGuitarramala: arrástralo del Cementerio a Defensa, o ábrelo en Ver → doble clic y pulsa Jugar desde Cementerio. Su Coste se paga igual que desde la Mano.\nSerandimini: al jugar el rival una carta que no sea Recurso, puedes elegir anularla en la ventana de respuesta.\nAzul: tiene +1 mientras está en Ataque y +2 mientras bloquea. En Defensa sin bloquear no tiene bono.\n\nAUTOMATISMOS Y ELECCIONES\nEl juego reagrupa al iniciar el turno, aplica daño y completa el mínimo de tres cartas. Las búsquedas y el orden del Mazo se eligen pulsando cartas en una ventana. Declarar ataque y confirmar bloqueos conservan botones para cerrar la elección del grupo.\n\nEl rival recibe al azar Mazo Kajido, Mazo Papito o Mazo Flaan, incluso el mismo que tú, y juega con las mismas reglas. No ve tu Mano ni el orden de tu Mazo. Multijugador permite una sala privada para dos cuentas: comparte el código de 8 caracteres. El creador debe mantener su juego abierto."
+	t.text = "ACCIONES Y ZONAS\nEl panel Acciones reúne las instrucciones y los botones junto al registro. El Dominio es compartido y queda al centro de la mesa. Pagadas, Mazo y Recursos se ordenan de arriba hacia abajo. Cementerio y Quemadas tienen casillas separadas; Ver abre su contenido.\n\nINDICADORES\nDorado: carta de origen o seleccionada. Verde: destino válido bajo el cursor. Rojizo: destino no permitido. Las búsquedas muestran una marca y el reordenamiento muestra números.\n\nLECTURA Y REGISTRO\nHaz doble clic sobre una carta visible para ampliarla. Esc cierra el detalle. El registro compacto se puede ampliar desde su botón.\n\nRECURSOS Y PAGOS\nMano → Recursos: baja tu Recurso al empezar el turno. Si no tienes Recursos en Mano, se pasa a Acciones automáticamente después de reagrupar.\nRecursos → Pagadas: prepara el pago de una carta. También puedes arrastrar primero la carta y pagar después, moviendo los Recursos que pide.\nUn Recurso preparado y sin gastar puede volver de Pagadas a Recursos. Los ya gastados se reagrupan en tu siguiente turno.\n\nJUGAR Y COMBATIR\nMano → Defensa: juega un Aliado.\nMano → Aliado propio: equipa un Objeto.\nMano → Dominio: reemplaza el Dominio activo.\nMano → tablero o sobre un objetivo válido: juega un Evento, pagando su coste. No requiere una zona propia.\nDefensa → Ataque: prepara tus atacantes. Puedes devolverlos a Defensa antes de pulsar Declarar ataque.\nDefensor → Atacante rival: asigna un bloqueo. Puedes cambiarlo arrastrando sobre otro atacante, o quitarlo volviendo a tu línea de Defensa. Haz doble clic en una carta para consultar su bloqueo.\nMazo → Mano: roba y termina el turno. También puedes usar el botón.\nMano → Cementerio: descarta cuando superas ocho al terminar.\nEscuela de Vuelo: arrastra al Cementerio los Aliados que no conservarás.\n\nHABILIDADES ACLARADAS\nBigotes → tu Mazo: busca un Objeto una vez en cada turno de su dueño.\nOscarksss → tu Mazo: con tres en juego, busca a Papito en Mazo o Cementerio.\nPastelito de manjar → tu Mazo: si el portador es Lucha, busca un Aliado de Coste 2 o menos, una vez por turno propio. También puedes usar la habilidad desde el detalle.\nGuitarramala: abre el Cementerio y pulsa Jugar Guitarramala. Cuesta 7 recursos.\nSerandimini: al jugar el rival una carta que no sea Recurso, puedes elegir anularla en la ventana de respuesta.\nAzul: tiene +1 mientras está en Ataque y +2 mientras bloquea. En Defensa sin bloquear no tiene bono.\n\nAUTOMATISMOS Y ELECCIONES\nEl juego reagrupa al iniciar el turno, aplica daño y completa el mínimo de tres cartas. Las búsquedas y el orden del Mazo se eligen pulsando cartas en una ventana. Declarar ataque y confirmar bloqueos conservan botones para cerrar la elección del grupo.\n\nEl rival recibe al azar Mazo Kajido, Mazo Papito o Mazo Flaan, incluso el mismo que tú, y juega con las mismas reglas. No ve tu Mano ni el orden de tu Mazo. Multijugador permite una sala privada para dos cuentas: comparte el código de 8 caracteres. El creador debe mantener su juego abierto."
 	v.add_child(t)
 	v.add_child(button("Volver a la mesa", render))
 
@@ -1715,8 +1736,9 @@ func clear_turn_banner():
 	turn_banner = null
 
 func pop_in(node):
-	if mobile_layout:return
-	if is_instance_valid(node): interface_motion.enter(node, animations_enabled)
+	if not is_instance_valid(node) or not node.is_inside_tree():return
+	if mobile_layout and node.get_parent().get_meta("overlay_kind","") not in ["reward","notice","auto_cost","generic","confirmation"]:return
+	interface_motion.enter(node, animations_enabled)
 
 func capture_layout():
 	var layout = {"cards":{}, "zones":{}}
@@ -2362,8 +2384,8 @@ func show_notice(title, text):
 	var shade = center.get_parent()
 	var v = box(panel(center), true, 15)
 	v.custom_minimum_size = Vector2(720, 230)
-	v.add_child(label(title, 30, GOLD))
-	var body = label(text, 21)
+	v.add_child(centered_label(title, 28, GOLD))
+	var body = centered_label(text, 20, TEXT)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.custom_minimum_size.x = 670
 	v.add_child(body)
@@ -2386,6 +2408,7 @@ func celebrate_reward(title, description, icon_texture = null):
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		picture.set_meta("reward_icon", true)
 		badge_center.add_child(picture)
+		if animations_enabled:interface_motion.prize.call_deferred(picture,0)
 	else:
 		var badge = GiftBadge.new()
 		badge.animated = animations_enabled
@@ -3085,7 +3108,7 @@ func request_card(uid,target=-1):
 	if needs and not automatic_cost and ask_automatic_cost:
 		var center=overlay("auto_cost");var shade=center.get_parent()
 		var v=box(panel(center),true,20);v.custom_minimum_size=Vector2(650,260);v.alignment=BoxContainer.ALIGNMENT_CENTER
-		v.add_child(centered_label("Para jugar esta carta necesitas %d Restos"%int(game.definition(uid).coste),22,GOLD))
+		v.add_child(centered_label("Coste · %d recursos"%int(game.definition(uid).coste),22,GOLD))
 		v.add_child(centered_label("¿Pagar automáticamente?",24,TEXT))
 		var check=CheckBox.new();check.text="No volver a preguntar"
 		var row=box(v,false,20);row.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -3093,8 +3116,9 @@ func request_card(uid,target=-1):
 			row.add_child(button("Sí" if yes else "No",func():
 				if check.button_pressed:automatic_cost=yes;ask_automatic_cost=false;save_game_settings()
 				close_overlay(shade)
-				if yes and game.can_play(uid) and game.actor==human:
-					automatic_uid=uid;perform(game.request_play.bind(uid,target))
+				if game.can_play(uid) and game.actor==human:
+					if yes:automatic_uid=uid
+					perform(game.request_play.bind(uid,target))
 			,false,yes))
 		v.add_child(check)
 		return true

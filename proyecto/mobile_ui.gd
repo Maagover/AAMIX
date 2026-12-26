@@ -68,9 +68,9 @@ func refresh():
 	else:b.render()
 
 func sync_message():
-	if b.collection.busy: return "Cargando los datos de tu cuenta…"
+	if b.collection.busy: return "Sincronizando…"
 	if not b.collection.status.is_empty(): return b.collection.status
-	return "No se pudieron cargar los datos de tu cuenta."
+	return "Cuenta sin sincronizar"
 
 func wait_for_inventory():
 	if b.collection.busy:
@@ -268,7 +268,6 @@ func intro():
 	actions.custom_minimum_size.x=364
 	compact(button(actions,"Iniciar sesión",b.open_account,false,true),62,22)
 	compact(emphasize(button(actions,"Jugar como invitado",b.play_guest)),62,21)
-	text(actions,"Inicia sesión para ver tu colección y tus mazos.",17,true,Color("fff3d1"))
 	space(body,18,true)
 
 func home():
@@ -328,7 +327,6 @@ func fit_hero(frame,art):
 
 func single():
 	var body = page("Partida individual")
-	text(body,"Elige cómo quieres jugar",22,true)
 	if not b.guest and b.account.signed_in():
 		if not b.collection.loaded: inventory_status(body)
 		elif b.collection.gift==null and b.play_decks().is_empty():
@@ -395,7 +393,7 @@ func decks():
 	var gift=b.screen=="gift"
 	var back=b.open_challenges if not gift and b.selected_challenge_stage>0 else b.open_single
 	var body=page("Tu primer mazo" if gift else "Elige tu mazo",back)
-	if gift:text(body,"Elige uno de los tres mazos base. El regalo se entrega una sola vez por cuenta.",18)
+	if gift:text(body,"Un mazo de regalo por cuenta.",18)
 	else:text(body,"Desafío AAMIX" if b.selected_challenge_stage>0 else "Partida individual",18,true)
 	var available=b.game.decklists if gift else b.play_decks()
 	for i in range(available.size()):
@@ -429,14 +427,13 @@ func account():
 		button(row,"Elegir foto de perfil",b.profiles.show_picker,not b.collection.loaded or b.collection.busy or b.account.busy)
 		if not b.collection.loaded:inventory_status(body)
 		elif b.collection.available_avatar_codes.is_empty():
-			text(body,"No hay fotos disponibles. Recarga tu perfil para comprobarlo.",16,true)
+			text(body,"Sin fotos disponibles",16,true)
 			button(body,"Recargar perfil",refresh,b.collection.busy)
 		text(body,b.account.display_name(),26)
 		text(body,str(b.account.user.get("email","")),16)
 		text(body,"Tu ID de jugador",16)
 		b.account_field(body,"",b.account.player_id(),"","unused_identity",true)
 		button(body,"Copiar ID",b.copy_player_id)
-		text(body,"Este ID identifica la misma cuenta en PC y celular.",16)
 		remember_option(body)
 		button(body,"Cerrar sesión",b.account.sign_out,b.account.busy or b.collection.busy)
 		space(body,20,true)
@@ -466,7 +463,7 @@ func remember_option(parent):
 
 func password_form(parent):
 	var recovering=b.account.password_recovery
-	text(parent,"Elige tu nueva contraseña." if recovering else "Ingresa con tu correo y contraseña.",18)
+	if recovering:text(parent,"Elige tu nueva contraseña.",18)
 	if b.account_register and not recovering:b.account_field(parent,"Nombre visible",b.account_nickname,"Cómo te verán tus amigos","account_nickname",b.account.busy)
 	if not recovering:b.account_field(parent,"Correo",b.account_email,"tu@correo.com","account_email",b.account.busy)
 	var field=b.account_field(parent,"Nueva contraseña" if recovering else "Contraseña",b.account_password,"Mínimo 8 caracteres","account_password",b.account.busy)
@@ -476,7 +473,7 @@ func password_form(parent):
 	button(parent,"Guardar contraseña" if recovering else ("Crear cuenta" if b.account_register else "Ingresar"),b.submit_password_account,b.account.busy or not b.account.configured,true)
 	if not recovering:
 		button(parent,"Olvidé mi contraseña",func():b.account.request_password_reset(b.account_email),b.account.busy)
-		text(parent,"Al registrarte, confirma tu correo con el enlace que recibirás. Los próximos ingresos usan tu contraseña.",15)
+		text(parent,"Confirma tu cuenta con el enlace que recibirás por correo.",15)
 	text(parent,b.account.status,16)
 	if not recovering:button(parent,"Jugar como invitado",b.play_guest,b.account.busy)
 
@@ -518,9 +515,13 @@ func card_tile(parent,code,amount,width=76,show_name=false):
 		empty.set_content_margin_all(0)
 		picture.add_theme_stylebox_override("normal",empty)
 		picture.tooltip_text=str(code)
-	var count=text(slot,str(code)+(" · ×%d"%amount if amount>0 else ""),13,true)
+	var strip=b.box(sheet(slot,3),true,2)
+	var ink=Color("fff8e7") if b.dark_theme else Color("251b11")
+	var count=text(strip,str(code)+(" · ×%d"%amount if amount>0 else ""),13,true,ink)
 	count.set_meta("reference_text",true)
-	if show_name:text(slot,b.game.catalog[code].nombre,14,true)
+	if amount>0 and (show_name or b.screen=="cards"):
+		var name_label=emphasize(text(strip,b.game.catalog[code].nombre,14,true,ink))
+		name_label.set_meta("reference_text",true)
 	return slot
 
 func cards():
@@ -530,7 +531,6 @@ func cards():
 	collection_tabs(body)
 	if not b.collection.loaded:inventory_status(body);return
 	if decks_view:
-		text(body,"Mis Mazos",22,true)
 		for deck in b.collection.decks:
 			var actions=deck_row(body,deck,b.preview_deck.bind(deck),"Ver")
 			if deck.get("custom",false) or deck.get("editable",false):
@@ -557,7 +557,6 @@ func cards():
 		if family!="normal":
 			if specials==null:
 				specials=b.box(sheet(body,8),true,12)
-				text(specials,"Promocionales y cartas exclusivas",20,true)
 			text(specials,"Promocionales" if family=="promocionales" else "Cartas exclusivas",18,true)
 		var rows=b.box(body if family=="normal" else specials,true,12)
 		var width=78 if family=="normal" else 72
@@ -611,6 +610,9 @@ func rewards():
 	if pack_selection.get("owner","")!=b.account.player_id() or b.collection.pending_opening is Dictionary:pack_selection.clear()
 	var preparing=b.screen=="packs" and not pack_selection.is_empty()
 	var opening=b.screen=="packs" and (preparing or b.collection.pending_opening is Dictionary)
+	if b.screen=="event" and b.collection.active_events().is_empty():
+		b.screen="missions"
+		b.rewards.mission_tab="daily"
 	var title={"missions":"Misiones","event":"Misiones","gift_code":"Código de regalo","packs":"Mis sobres" if opening else "Mi Colección"}[b.screen]
 	if b.screen=="missions" and b.rewards.mission_tab=="event":b.rewards.mission_tab="daily"
 	var body=page(title,cancel_pack if preparing else b.go_home,not opening and b.screen in ["event","packs"])
@@ -620,13 +622,14 @@ func rewards():
 	if b.screen in ["missions","event"]:
 		var tabs=b.box(sheet(body,7),false,6)
 		for entry in [["Diarias","daily"],["Históricas","lifetime"],["Evento","event"]]:
+			if entry[1]=="event" and b.collection.active_events().is_empty():continue
 			var active=b.screen=="event" if entry[1]=="event" else b.screen!="event" and b.rewards.mission_tab==entry[1]
 			compact(button(tabs,entry[0],select_mission_tab.bind(entry[1]),false,active),44,16)
 		if b.screen=="event":b.rewards.render_event(body)
 		elif b.collection.missions.is_empty() and b.collection.mission.is_empty():
 			if b.collection.busy:text(body,"Cargando misiones…",18,true)
 			else:
-				text(body,"No se recibieron las misiones de tu cuenta.",18,true)
+				text(body,"Misiones sin sincronizar",18,true)
 				button(body,"Recargar misiones",refresh,false,true)
 		else:
 			b.rewards.render_mission(body)
@@ -652,8 +655,6 @@ func rewards():
 			if child.has_meta("pack_reveal"):pack_controls(body,child)
 	else:
 		collection_tabs(body)
-		text(body,"Mis sobres",24)
-		text(body,"Elige un sobre y desliza el dedo por el borde superior para romperlo.",16)
 		if b.rewards.opening_in_flight:
 			text(body,"Preparando tus cartas…",20,true)
 			return
@@ -767,7 +768,7 @@ func challenges():
 	var definition=b.CHALLENGES[b.challenge_page]
 	var state=b.challenge_state(definition.stage)
 	if state.is_empty():
-		text(body,"No se recibió el progreso de este nivel.",18,true)
+		text(body,"Progreso sin sincronizar",18,true)
 		button(body,"Recargar desafíos",refresh,b.collection.busy,true)
 		return
 	text(body,"Nivel %d" % definition.stage,27,true)
@@ -855,7 +856,6 @@ func multiplayer():
 		button(body,"Abandonar sala",ui.confirm_leave,online.busy)
 		return
 	if ui.section=="hub":
-		text(body,"Juega con un amigo o intercambia cartas.",20,true)
 		route(body,"Partida privada",ui.open_private,"friends")
 		route(body,"Intercambio",b.social_ui.open_trades,"trade")
 		space(body,10,true)
@@ -1064,13 +1064,13 @@ func detail(code, uid = -1):
 	var body=popup(d.nombre+" · "+str(code),"detail" if uid==-1 else "inspection_detail",true)
 	if uid!=-1:
 		equipment_tabs(body,uid)
+		if uid!=-1 and b.game.actor==b.human and b.game.code(uid)=="0134" and b.game.location(uid).get("zone")=="graveyard" and b.game.can_play(uid):button(body,"Jugar desde Cementerio",b.use_card_action.bind(uid,false),false,true)
 		if b.game.actor==b.human and b.can_activate(uid):button(body,"Usar habilidad",b.use_card_action.bind(uid,true),false,true)
 	var center=CenterContainer.new();body.add_child(center);center.add_child(b.catalog_image(code,280,384))
 	text(body,d.clase+(" · Coste %d" % int(d.coste) if d.clase!="Recurso" else ""),18,true)
 	if d.clase=="Aliado":text(body,"Fuerza %d" % (b.game.force(uid) if uid!=-1 else int(d.fuerza)),18,true)
 	text(body,str(d.get("texto_juego",d.get("texto_impreso",""))),18)
 	if uid==-1:text(body,"En tu colección: %d" % int(b.collection.cards.get(code,0)),16,true)
-	if uid!=-1 and b.game.actor==b.human and b.game.code(uid)=="0134" and b.game.location(uid).get("zone")=="graveyard" and b.game.can_play(uid):button(body,"Jugar desde Cementerio",b.use_card_action.bind(uid,false),false,true)
 
 func preview_deck(deck):
 	var total=0
@@ -1079,7 +1079,6 @@ func preview_deck(deck):
 	var grid=tiles(body,3,12)
 	var entries=deck.cartas.duplicate(true);entries.sort_custom(func(a,c):return str(a.codigo)<str(c.codigo))
 	for entry in entries:card_tile(grid,entry.codigo,int(entry.cantidad),116,true)
-	text(body,"Guardar un mazo no consume cartas de tu colección.",15,true)
 
 func choice():
 	var pending=b.game.pending

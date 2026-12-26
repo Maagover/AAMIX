@@ -117,7 +117,7 @@ func save_custom_deck(deck):
 	var signature = JSON.stringify(payload)
 	# Retry the same request after an ambiguous failure, without creating copies.
 	if not pending_deck_save.is_empty() and pending_deck_save.signature != signature:
-		return fail("El guardado anterior aún no está confirmado. Reintenta ese guardado antes de cambiar el mazo.")
+		return fail("Sin sincronizar")
 	if pending_deck_save.is_empty():
 		pending_deck_save = {"signature":signature,"id":request_id(),"payload":payload.duplicate(true)}
 	payload.p_request_id = pending_deck_save.id
@@ -322,7 +322,7 @@ func request(endpoint, body):
 	if busy or account == null or not account.signed_in(): return false
 	last_error_code = ""
 	last_http_code = 0
-	if account.busy: return fail("La cuenta está conectando. Inténtalo de nuevo en un momento.")
+	if account.busy: return fail("Conectando…")
 	if account.expires_at < Time.get_unix_time_from_system() + 60:
 		if not await account.refresh_session(): return false
 	if not account.signed_in(): return false
@@ -338,25 +338,25 @@ func request(endpoint, body):
 		return false
 	last_http_code = int(reply[1]) if reply.size() > 1 else 0
 	if reply.size() < 4 or reply[0] != HTTPRequest.RESULT_SUCCESS:
-		return fail("No pudimos confirmar la respuesta. Usa el icono de recarga o reintenta: las recompensas no se duplican.")
+		return fail("Sin sincronizar")
 	var code = int(reply[1])
 	if code < 200 or code >= 300:
 		var problem = JSON.parse_string(reply[3].get_string_from_utf8())
 		last_error_code = str(problem.get("message", "")) if problem is Dictionary else ""
 	if code == 401 or code == 403:
 		loaded = false
-		return fail("No pudimos validar el acceso a tus cartas. Vuelve a ingresar o usa el icono de recarga.")
+		return fail("Vuelve a iniciar sesión para acceder a tus cartas.")
 	if code < 200 or code >= 300:
 		var messages = {"AAMIX_START_CHALLENGE":"Entra al Desafío AAMIX para elegir tu mazo inicial.","AAMIX_INVALID_CODE":"Ese código de regalo no es válido.","AAMIX_NO_PACKS":"No tienes sobres disponibles.","AAMIX_MISSION_NOT_READY":"Completa esta misión antes de reclamar la recompensa.","AAMIX_INVALID_MISSION":"Esa misión no está disponible.","AAMIX_UNOWNED_DECK":"Ese mazo todavía no está entre tus mazos obtenidos.","AAMIX_INVALID_AVATAR":"Elige una carta de tipo Aliado para tu foto de perfil.","AAMIX_CHALLENGE_LOCKED":"Gana el desafío anterior para desbloquear esta partida.","AAMIX_INVALID_CHALLENGE":"Ese desafío no está disponible.","AAMIX_INSUFFICIENT_RESTOS":"No tienes Restos suficientes para esta carta.","AAMIX_CARD_NOT_FOR_SALE":"Esta carta no está disponible en la tienda.","AAMIX_PURCHASE_REQUEST_MISMATCH":"Esta solicitud corresponde a otra compra. Recarga la tienda antes de continuar."}
 		messages.merge({"AAMIX_CODE_INACTIVE":"Este código sólo está disponible durante las fechas de su evento.","AAMIX_EVENT_INACTIVE":"Este evento ya no está activo. Recarga para ver los eventos disponibles."}, true)
 		messages.merge(custom_deck_errors(), true)
 		messages["AAMIX_DECK_IN_ROOM"] = "Sal de la sala multijugador antes de eliminar este mazo."
 		messages.merge({"AAMIX_AVATAR_LOCKED":"Completa su misión histórica o canjea el código correspondiente para desbloquear esta foto.","AAMIX_MISSION_INCOMPLETE":"Alcanza el objetivo de esta misión antes de reclamar su recompensa."},true)
-		return fail(messages.get(last_error_code,"No pudimos completar la solicitud. Revisa la conexión y usa el icono de recarga."))
+		return fail(messages.get(last_error_code,"Sin sincronizar"))
 	var data = JSON.parse_string(reply[3].get_string_from_utf8())
 	if data is Array and data.size() == 1: data = data[0]
 	if not apply_social_inventory(data, false):
-		return fail("No se pudo validar la colección de esta cuenta. Vuelve a cargar tus datos.")
+		return fail("Colección sin sincronizar")
 	var statuses = {"aamix_inventory":"","aamix_enter_challenge":"","aamix_claim_welcome_pack":"","aamix_claim_restos_welcome":"","aamix_purchase_card":"¡Carta añadida a Mi Colección!","aamix_set_avatar":"Foto guardada.","aamix_redeem_code":redemption_message(data),"aamix_begin_match":"","aamix_begin_challenge_match":"","aamix_finish_match":"","aamix_claim_daily_mission":mission_reward_message(data),"aamix_claim_mission":mission_reward_message(data),"aamix_open_pack":"","aamix_open_normal_pack":"","aamix_acknowledge_opening":"Tus nuevas cartas están en Mi Colección."}
 	statuses["aamix_events_sync"] = ""
 	statuses["aamix_claim_event_mission"] = "Esta recompensa ya está guardada." if data.get("already_claimed", false) else "¡Recompensa del evento recibida!"

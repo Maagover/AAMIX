@@ -230,7 +230,7 @@ func refresh_session():
 		# Losing connectivity must not throw away the only refresh token. Retry
 		# with a bounded delay; do not identify an unverified remembered user.
 		refresh_retry_at = Time.get_unix_time_from_system() + 30.0
-		return fail("No pudimos recuperar tu sesión. Reintentaremos cuando haya conexión.")
+		return fail("Sesión sin conexión")
 	if not reply.ok or not accept_session(reply.data):
 		clear_session(false)
 		return fail("Tu sesión terminó. Vuelve a ingresar con tu correo y contraseña.")
@@ -409,15 +409,15 @@ func send(path, body, bearer = "", method = HTTPClient.METHOD_POST):
 	var error = http.request(service_url + "/auth/v1" + path, headers, method, "" if method==HTTPClient.METHOD_GET else JSON.stringify(body))
 	if error != OK:
 		busy = false
-		return {"ok":false, "retryable":true, "message":"No pudimos conectar. Revisa tu conexión e inténtalo otra vez."}
+		return {"ok":false, "retryable":true, "message":"Sin conexión"}
 	var completed = await http.request_completed
 	busy = false
 	if completed[0] != HTTPRequest.RESULT_SUCCESS:
-		return {"ok":false, "retryable":true, "message":"No pudimos conectar. Revisa tu conexión e inténtalo otra vez."}
+		return {"ok":false, "retryable":true, "message":"Sin conexión"}
 	var code = int(completed[1])
 	if code == 429: return {"ok":false, "retryable":true, "message":"Demasiados intentos. Espera un momento y vuelve a intentarlo."}
 	if code < 200 or code >= 300:
-		var message = "El servicio no pudo completar la solicitud. Inténtalo más tarde."
+		var message = "Servicio no disponible"
 		if path.begins_with("/token?grant_type=password"):message="Correo o contraseña incorrectos, o correo pendiente de confirmación."
 		elif path.begins_with("/signup"):message="No pudimos crear la cuenta. Revisa los datos o intenta ingresar si ya tienes cuenta."
 		elif path=="/verify":message="El código no es válido o venció."
@@ -425,5 +425,5 @@ func send(path, body, bearer = "", method = HTTPClient.METHOD_POST):
 	if code == 204: return {"ok":true, "data":{}}
 	var json = JSON.new()
 	if json.parse(completed[3].get_string_from_utf8()) != OK or not json.data is Dictionary:
-		return {"ok":false, "retryable":true, "message":"El servicio devolvió una respuesta inesperada. Inténtalo otra vez."}
+		return {"ok":false, "retryable":true, "message":"Servicio no disponible"}
 	return {"ok":true, "data":json.data}

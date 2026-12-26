@@ -397,7 +397,7 @@ func refresh_validity():
 		var pending_draft = board.collection.pending_deck_save.payload.p_draft
 		save_button.disabled = board.collection.busy or board.account.busy or pending_draft
 		draft_button.disabled = board.collection.busy or board.account.busy or not pending_draft
-		hint_label.text = "El último guardado aún no está confirmado. Reintenta el mismo guardado para recuperarlo sin duplicar el mazo."
+		hint_label.text = "Mazo pendiente de guardado"
 
 func save(as_draft):
 	if board.collection.busy or board.account.busy or owner != board.account.player_id(): return

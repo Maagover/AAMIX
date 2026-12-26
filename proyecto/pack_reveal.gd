@@ -22,8 +22,6 @@ var angles=Vector2.ZERO
 var turn_material
 var face
 var face_material
-var seam
-var cut_line
 var torn_once=false
 signal opening_stage_changed(stage)
 signal singular_arrived(opening_id)
@@ -103,14 +101,15 @@ func rebuild():
 	layers = Control.new()
 	layers.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(layers)
-	for i in range(mini(cards.size()-1,revealed+1), revealed - 1, -1):
+	for i in range(mini(cards.size()-1,revealed+7), revealed - 1, -1):
 		var image = board.catalog_image(cards[i], 296, 402)
-		image.position = origin
+		var depth=i-revealed
+		image.position = stack_position(depth,Vector2.ZERO)
+		image.set_meta("rest_material",image.material)
+		image.modulate=Color.WHITE.darkened(depth*.055)
 		image.size = Vector2(296, 402)
 		image.pivot_offset = image.size * .5
 		image.rotation = 0.0
-		# Identical bounds and no offsets: the next card is already behind this
-		# one, without a rotated edge revealing its rarity before the gesture.
 		image.stretch_mode = TextureRect.STRETCH_SCALE
 		image.visible = not sealed
 		image.set_meta("pack_index",i)
@@ -138,8 +137,7 @@ func rebuild():
 		packet_opened_art.modulate.a = 0.0
 		packet_opened_art.set_meta("pack_open_layer",true)
 		packet.add_child(packet_opened_art)
-		make_seam()
-	hint=board.label("Desliza de lado a lado" if sealed else "%d / %d   ·   Desliza para avanzar"%[revealed+1,cards.size()],17,board.GOLD)
+	hint=board.label("" if sealed else "%d / %d   ·   Desliza para avanzar"%[revealed+1,cards.size()],17,Color("fff3d9"))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.position = Vector2(0,524)
 	hint.size = Vector2(size.x,38)
@@ -166,8 +164,6 @@ func show_singular_if_needed():
 func apply_singular_visual(elapsed):
 	current.set_meta("singular_highlight",cards[revealed])
 	var front_texture=current.texture
-	for child in layers.get_children():
-		if child!=current:child.hide()
 	current.pivot_offset=Vector2(148,201)
 	current.set_meta("singular_spin",true)
 	caption.hide()
@@ -208,54 +204,44 @@ func update_singular_pose(elapsed,front_texture):
 		if child is CanvasItem:child.visible=face>=0
 	current.set_meta("singular_spin_progress",progress)
 
-func make_seam():
-	seam=Line2D.new()
-	seam.width=2.5
-	seam.default_color=Color("ffedb9")
-	seam.points=PackedVector2Array([Vector2(29,70),Vector2(297,70)])
-	packet.add_child(seam)
-	cut_line=Line2D.new()
-	cut_line.width=5
-	cut_line.default_color=Color("ffcb57")
-	packet.add_child(cut_line)
-
 func trace_tear():
 	var direction=signf(travel)
 	var amount=clampf(absf(travel)/CUT,0,1)
-	cut_line.clear_points()
-	for i in range(1+int(32*amount)):
-		var x=29+i*268.0/32
-		cut_line.add_point(Vector2(x if direction>0 else 326-x,70+sin(i*4.8)*2.2))
-	packet.rotation=direction*amount*.014
-	hint.text="Suelta para romper" if amount>=1 else "Desliza de lado a lado"
+	packet.rotation=direction*amount*.045
+	packet.position.x=packet_origin.x+direction*amount*10.0
+	hint.text="Suelta para romper" if amount>=1 else ""
+
+func stack_position(depth,pose):
+	var edge=Vector2(1.5+sin(pose.x)*11.0,-2.6-sin(pose.y)*11.0)
+	return origin+Vector2(pose.x*12.0,-pose.y*8.0)+edge*depth
 
 func turn(pose):
 	if not is_instance_valid(current):return
 	angles=pose
 	turn_material.set_shader_parameter("angles",pose)
-	current.texture=face
-	for child in current.get_children():child.visible=false
+	for image in layers.get_children():
+		image.position=stack_position(image.get_meta("pack_index")-revealed,pose)
 
 func reset_pose():
 	if not is_instance_valid(current):return
-	current.position=origin
 	current.rotation=0
 	current.texture=face
-	current.material=face_material
 	current.scale=Vector2.ONE
-	for child in current.get_children():child.show()
-	for child in layers.get_children():child.show()
+	for image in layers.get_children():
+		image.position=stack_position(image.get_meta("pack_index")-revealed,Vector2.ZERO)
+		image.material=image.get_meta("rest_material",null) if image.has_meta("rest_material") else null
+		for child in image.get_children():child.show()
 	rotating=false
 	angles=Vector2.ZERO
 
 func begin_turn():
 	rotating=true
-	turn_material=ShaderMaterial.new()
-	turn_material.shader=TurnShader
-	current.material=turn_material
-	for child in layers.get_children():
-		if child!=current:child.hide()
-	current.position=origin
+	if turn_material==null:
+		turn_material=ShaderMaterial.new()
+		turn_material.shader=TurnShader
+	for image in layers.get_children():
+		image.material=turn_material
+		for child in image.get_children():child.hide()
 	current.rotation=0
 
 func relax():
@@ -342,7 +328,6 @@ func open_packet():
 	caption.text=""
 	hint.text=""
 	board.sound.play_effect("sobre_abrir")
-	seam.hide()
 	var direction=signf(travel)
 	var strip=Control.new()
 	strip.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -364,7 +349,6 @@ func open_packet():
 		rip.tween_property(strip,"position",Vector2(direction*170,-104),.37).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		rip.tween_property(strip,"rotation",direction*.58,.34)
 		rip.tween_property(strip,"modulate:a",0.0,.18).set_delay(.17)
-		rip.tween_property(cut_line,"modulate:a",0.0,.14)
 		rip.tween_property(packet,"position:y",packet_origin.y+14,.16)
 		await rip.finished
 	set_opening_stage("opened")
@@ -390,6 +374,11 @@ func slide_card():
 	board.sound.play_effect("sobre_carta")
 	var direction = 1.0 if travel >= 0 else -1.0
 	var tween = create_tween().set_parallel(true)
+	for image in layers.get_children():
+		if image==current:continue
+		var depth=image.get_meta("pack_index")-revealed-1
+		tween.tween_property(image,"position",stack_position(depth,Vector2.ZERO),.20).set_trans(Tween.TRANS_SINE)
+		tween.tween_property(image,"modulate",Color.WHITE.darkened(depth*.055),.20)
 	tween.tween_property(current,"position",origin+Vector2(direction*520,0),.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tween.tween_property(current,"rotation",direction*.3,.2)
 	tween.tween_property(current,"modulate:a",0.0,.20)
