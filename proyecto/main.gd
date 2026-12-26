@@ -601,7 +601,8 @@ func _render_content():
 	var preserved=[]
 	if modal_layer!=null:
 		for shade in modal_layer.get_children():
-			if screen=="table" and shade.get_meta("overlay_kind","") in PASSIVE_OVERLAYS:
+			var kind=shade.get_meta("overlay_kind","")
+			if screen=="table" and kind in PASSIVE_OVERLAYS and (kind!="abandon_match" or game.winner==-1):
 				preserved.append(shade)
 			else:
 				modal_layer.remove_child(shade);shade.queue_free()
@@ -3017,6 +3018,8 @@ func confirm_abandon_match():
 	buttons.add_child(button("Cancelar",close_overlay.bind(shade)))
 
 func abandon_match():
+	for shade in overlay_shades.duplicate():
+		if shade.get_meta("overlay_kind","") in ["abandon_match","logo_home"]:close_overlay(shade)
 	if not started or game.winner!=-1: return
 	if online.in_match():
 		await online.leave()

@@ -16,7 +16,8 @@ const TurnShader=preload("res://card_turn.gdshader")
 const CUT=134.0
 var preview_only=false
 var start_point=Vector2.ZERO
-var started_at=0
+var motion_samples=[]
+var initial_pose=Vector2.ZERO
 var rotating=false
 var angles=Vector2.ZERO
 var turn_material
@@ -79,6 +80,7 @@ func rebuild():
 	if is_instance_valid(return_tween):return_tween.kill()
 	dragging=false
 	rotating=false
+	angles=Vector2.ZERO
 	for child in get_children(): child.queue_free()
 	current = null
 	packet = null
@@ -91,7 +93,7 @@ func rebuild():
 	if pack_kind in ["normal_card","halloween"]: packet_origin = Vector2(origin.x + 148.0 - PACK_ART_SIZE.x * .5,origin.y - 52.0)
 	opening_stage = "sealed" if sealed else "cards"
 	set_meta("opening_stage", opening_stage)
-	caption=board.label("Rasga el borde superior" if sealed else "Mantén y arrastra para inclinar",19,board.MINT)
+	caption=board.label("Rasga el borde superior" if sealed else "Mueve para inclinar",19,board.MINT)
 	if board.mobile_layout:caption.add_theme_color_override("font_color",Color("fff3d9"))
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.position = Vector2(0, 10)
@@ -212,8 +214,8 @@ func trace_tear():
 	hint.text="Suelta para romper" if amount>=1 else ""
 
 func stack_position(depth,pose):
-	var edge=Vector2(1.5+sin(pose.x)*11.0,-2.6-sin(pose.y)*11.0)
-	return origin+Vector2(pose.x*12.0,-pose.y*8.0)+edge*depth
+	var edge=Vector2(1.5+sin(pose.x)*11.0,-2.6-sin(pose.y)*18.0)
+	return origin+Vector2(-pose.x*18.0,pose.y*16.0)+edge*depth
 
 func turn(pose):
 	if not is_instance_valid(current):return
@@ -254,6 +256,20 @@ func relax():
 		return_tween.parallel().tween_property(current,"rotation",0.0,.18)
 	return_tween.tween_callback(reset_pose)
 
+# Only the last part of the gesture counts, so looking around can end in a flick.
+func sample_motion(point):
+	var now=Time.get_ticks_msec()
+	while not motion_samples.is_empty() and now-motion_samples[0].time>130:
+		motion_samples.pop_front()
+	motion_samples.append({"point":point,"time":now})
+
+func swipe_at_release(point):
+	sample_motion(point)
+	var delta=point-motion_samples[0].point
+	var elapsed=motion_samples.back().time-motion_samples[0].time
+	if delta.length()<60 or delta.length()<elapsed*.65:return Vector2.ZERO
+	return delta.normalized()
+
 func _gui_input(event):
 	if animating or (not preview_only and revealed>=cards.size()):return
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
@@ -261,11 +277,12 @@ func _gui_input(event):
 			var hit=Rect2(packet_origin+Vector2(0,9),Vector2(326,132)) if sealed else Rect2(origin,Vector2(296,402))
 			if not hit.has_point(event.position):return
 			if is_instance_valid(return_tween):return_tween.kill()
-			if not sealed:reset_pose()
+			initial_pose=angles
 			dragging=true
 			travel=0
 			start_point=event.position
-			started_at=Time.get_ticks_msec()
+			motion_samples.clear()
+			sample_motion(start_point)
 			accept_event()
 		elif dragging:
 			dragging=false
@@ -274,8 +291,10 @@ func _gui_input(event):
 				else:
 					travel=0
 					trace_tear()
-			elif not rotating and absf(travel)>=102:slide_card()
-			else:relax()
+			else:
+				var swipe=Vector2.ZERO if event.canceled else swipe_at_release(event.position)
+				if swipe!=Vector2.ZERO:slide_card(swipe)
+				else:relax()
 			accept_event()
 	elif event is InputEventMouseMotion and dragging:
 		var delta=event.position-start_point
@@ -286,12 +305,10 @@ func _gui_input(event):
 				travel=0
 			trace_tear()
 		elif is_instance_valid(current):
-			if not rotating and (Time.get_ticks_msec()-started_at>=220 or absf(delta.y)>absf(delta.x)+14):
-				begin_turn()
-			if rotating:turn(Vector2(0.88*tanh(delta.x/115.0),clampf(-delta.y*.006,-.5,.5)))
-			else:
-				current.position=origin+Vector2(travel,delta.y*.23)
-				current.rotation=clampf(travel*.0012,-.23,.23)
+			sample_motion(event.position)
+			if not rotating:begin_turn()
+			var pose=Vector2(-.82*tanh(delta.x/128.0),.56*tanh(delta.y/125.0))
+			turn(pose+initial_pose*(1.0-clampf(delta.length()/80.0,0,1)))
 		accept_event()
 
 func _notification(what):
@@ -365,22 +382,22 @@ func open_packet():
 	rebuild()
 	arrive()
 
-func slide_card():
+func slide_card(direction=Vector2.RIGHT):
 	if animating or sealed or dragging or not is_instance_valid(current): return
 	if is_instance_valid(return_tween):return_tween.kill()
-	if rotating:reset_pose()
 	animating = true
 	current.rotation = 0.0
 	board.sound.play_effect("sobre_carta")
-	var direction = 1.0 if travel >= 0 else -1.0
 	var tween = create_tween().set_parallel(true)
+	if rotating:
+		tween.tween_property(turn_material,"shader_parameter/angles",Vector2.ZERO,.18)
 	for image in layers.get_children():
 		if image==current:continue
 		var depth=image.get_meta("pack_index")-revealed-1
 		tween.tween_property(image,"position",stack_position(depth,Vector2.ZERO),.20).set_trans(Tween.TRANS_SINE)
 		tween.tween_property(image,"modulate",Color.WHITE.darkened(depth*.055),.20)
-	tween.tween_property(current,"position",origin+Vector2(direction*520,0),.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(current,"rotation",direction*.3,.2)
+	tween.tween_property(current,"position",origin+direction*520,.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(current,"rotation",direction.x*.3,.2)
 	tween.tween_property(current,"modulate:a",0.0,.20)
 	await tween.finished
 	revealed += 1
