@@ -224,6 +224,8 @@ func run():
 	await click("Evento");check(b.rewards.mission_tab=="event","Event tab has correct destination")
 	b.collection.events_deadline_tick=0;b.collection.expire_events();await frames()
 	check(b.screen=="missions" and find_button("Evento")==null,"Expired event closes and hides the tab")
+	# Keep background room discovery from replacing simulated rows mid-gesture.
+	b.online.busy=true
 	await screen("home");await click("Multijugador");check(b.screen=="multiplayer","Multiplayer button opens its hub")
 	check_social_layout()
 	check(find_button("Ranking")==null,"Ranking is inside private rooms only")
@@ -257,6 +259,7 @@ func run():
 	check(score.text=="999 Elo","Animation ends at server score")
 	b.animations_enabled=false
 	ranking.back();await frames()
+	b.online.busy=false
 	for mode in ["create","join"]:
 		b.online_ui.choose_mode(mode);await frames();check_social_layout()
 	for page in ["trades","friends"]:
