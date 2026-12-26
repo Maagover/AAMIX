@@ -170,7 +170,7 @@ func page(title, back = Callable(), paper = true):
 	if title!="":
 		var floating=b.screen in ["challenges","deck_builder"] or (b.screen=="cards" and b.cards_tab=="collection") or (b.screen=="packs" and b.collection.pending_opening is Dictionary)
 		var compact_head=b.screen in ["shop","missions","event","deck_builder","friends","trades","packs","cards","challenges"]
-		if not floating and b.screen!="gift_code":
+		if not floating and b.screen not in ["gift_code","multiplayer","friends","trades"]:
 			center_art(outer,b.asset_image("logo_color.png",156 if compact_head else 224,39 if compact_head else 68,true))
 		var head=b.box(outer if floating else sheet(outer,7),false,7)
 		icon(head,"Volver",b.go_home if not back.is_valid() else back)
@@ -810,6 +810,13 @@ func challenge_page(delta):
 				tween.tween_method(func(x):content.position.x=left+x,delta*70.0,0.0,.21).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 				tween.tween_property(content,"modulate:a",1.0,.19)
 
+func social_panel(title,back):
+	var area=page(title,back,false)
+	area.alignment=BoxContainer.ALIGNMENT_CENTER
+	var panel=sheet(area,16)
+	panel.set_meta("social_panel",true)
+	return b.box(panel,true,12)
+
 func multiplayer():
 	if not b.account.signed_in():b.screen="account";account();return
 	var online=b.online
@@ -823,7 +830,7 @@ func multiplayer():
 		if online.lobby_mode in ["create","join"]:
 			title="Crear sala" if online.lobby_mode=="create" else "Unirme a una sala"
 			back=ui.choose_mode.bind("choice")
-	var body=page(title,back)
+	var body=social_panel(title,back)
 	if not online.incompatible_room.is_empty():
 		text(body,"Sala con otra versión de las reglas",23,true)
 		text(body,online.status,17)
@@ -848,7 +855,7 @@ func multiplayer():
 				center_art(info,b.asset_image("dorso.jpg",92,130))
 			text(info,str(entry.get("name","Esperando jugador")),18,true)
 			text(info,"Confirmado" if online.room.get("confirmed",[false,false])[p] else "Por confirmar",14,true)
-		text(body,online.status,17,true)
+		if online.status!="":text(body,online.status,17,true)
 		if str(online.room.get("status","")) in ["waiting","ready"]:
 			var confirmed=bool(online.room.get("confirmed",[false,false])[online.slot])
 			button(body,"Confirmado" if confirmed else "Confirmar",online.confirm,online.busy or confirmed,true)
@@ -858,39 +865,34 @@ func multiplayer():
 	if ui.section=="hub":
 		route(body,"Partida privada",ui.open_private,"friends")
 		route(body,"Intercambio",b.social_ui.open_trades,"trade")
-		space(body,10,true)
 		button(body,"Volver",b.go_home)
 		return
 	if online.lobby_mode in ["create","join"]:
-		if online.lobby_mode=="join":text(body,"Código de la sala",19,true)
 		if online.lobby_mode=="join":
 			var field=LineEdit.new();field.custom_minimum_size.y=50;field.max_length=8;field.alignment=HORIZONTAL_ALIGNMENT_CENTER;field.add_theme_font_size_override("font_size",22);field.text=online.joining_code;field.placeholder_text="Código de la sala";field.text_changed.connect(func(value):online.joining_code=str(value).to_upper());body.add_child(field)
 		text(body,"Elige tu mazo",20,true)
 		for deck in b.collection.playable_decks():deck_row(body,deck,ui.select_deck.bind(str(deck.id)),"Elegir",str(deck.id)==online.selected_deck)
-		button(page_root,"Crear sala" if online.lobby_mode=="create" else "Unirme",ui.launch_room,online.busy or online.selected_deck.is_empty(),true)
-		button(page_root,"Volver",ui.choose_mode.bind("choice"),online.busy)
+		button(body,"Crear sala" if online.lobby_mode=="create" else "Unirme",ui.launch_room,online.busy or online.selected_deck.is_empty(),true)
+		button(body,"Volver",ui.choose_mode.bind("choice"),online.busy)
 	else:
-		space(body,15,true)
-		text(body,"Salas privadas para 2 jugadores",21,true)
 		route(body,"Crear sala",ui.choose_mode.bind("create"),"+",false,online.busy)
 		route(body,"Unirme con código",ui.choose_mode.bind("join"),"#",false,online.busy)
 		route(body,"Retomar sala",online.discover,"reload",false,online.busy)
-		text(body,"El creador debe mantener el juego abierto y en primer plano durante la partida.",16,true)
+		text(body,"Quien crea la sala debe mantener el juego en primer plano.",16,true)
 	if online.status!="":text(body,online.status,17,true)
-	space(body,10,true)
 
 func social():
 	if not b.account.signed_in():b.screen="account";account();return
-	var body=page("Amigos" if b.screen=="friends" else "Intercambio",b.social_ui.back)
+	var body=social_panel("Amigos" if b.screen=="friends" else "Intercambio",b.social_ui.back)
 	if not b.social.pending.is_empty():button(body,"Reintentar",b.social_ui.retry,b.social.busy)
-	if b.social.status!="":text(body,b.social.status,16)
-	if not b.social.loaded:text(body,"Conectando con tus amigos…");return
+	if b.social.status!="":text(body,b.social.status,16,true)
+	if not b.social.loaded:text(body,"Conectando con tus amigos…",18,true);return
 	if b.screen=="friends":b.social_ui.render_friends(body)
 	elif b.social.room().get("active",false):
 		b.social_ui.rooms.render_room(body,b.social.room())
 	else:
 		if b.social_ui.completed_notice!="":text(body,"Intercambio completado",21,true)
-		text(body,"Elige un amigo para intercambiar.",18,true)
+		if not b.social.friends().is_empty():text(body,"Elige un amigo para intercambiar.",18,true)
 		for peer in b.social.friends():
 			var row=b.box(sheet(body),false,12)
 			row.add_child(b.profiles.avatar(str(peer.get("avatar_code","")),58))
@@ -900,7 +902,6 @@ func social():
 			invite.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 			invite.set_meta("trade_invite_friend",peer.id)
 		if b.social.friends().is_empty():text(body,"Añade un amigo para abrir tu primera sala.",16,true)
-		space(body,15,true)
 		route(body,"Amigos",b.social_ui.open_friends,"friends")
 	b.social_ui.present_received.call_deferred()
 

@@ -7,8 +7,8 @@ const engine=process.env.GODOT_BIN || JSON.parse(await fs.readFile(path.join(roo
 const build=path.join(root,'build');
 await fs.mkdir(build,{recursive:true});
 const reports=[];
-async function run(name,args) {
-  const result=spawnSync(engine,['--headless','--path',project,'--log-file',path.join(build,`${name}.godot.log`),...args],{encoding:'utf8',maxBuffer:16*1024*1024});
+async function run(name,args,source=project) {
+  const result=spawnSync(engine,['--headless','--path',source,'--log-file',path.join(build,`${name}.godot.log`),...args],{encoding:'utf8',maxBuffer:16*1024*1024});
   const output=(result.stdout||'')+(result.stderr||'');
   await fs.writeFile(path.join(build,`${name}.log`),output);
   if(result.error || result.status!==0 || /SCRIPT ERROR:|Parse Error:|Failed to load script|Project export .* failed/.test(output))throw new Error(`${name} failed; see build/${name}.log\n${output.slice(-2000)}`);
@@ -44,3 +44,14 @@ await fs.writeFile(path.join(build,'verification.json'),JSON.stringify(report,nu
 await fs.writeFile(path.join(build,'web','build-info.json'),JSON.stringify(report,null,2));
 await fs.copyFile(path.join(build,'verification.json'),path.join(build,'windows','verification.json'));
 console.log('Both platforms were exported from the same source. No database migrations or releases were performed.');
+
+const {preparePreview}=await import('./preview.mjs');
+const draft=await preparePreview(root,project,build);
+const preview=path.join(build,'web','pruebas');
+await fs.mkdir(preview,{recursive:true});
+await run('import-preview',['--editor','--import'],draft);
+await run('export-preview',['--export-release','Web',path.join(preview,'index.html')],draft);
+await run('preview-art',['--script','res://web/launcher_art.gd','--',preview],draft);
+const manifest=JSON.parse(await fs.readFile(path.join(build,'web','aamix.webmanifest'),'utf8'));
+await fs.writeFile(path.join(preview,'aamix.webmanifest'),JSON.stringify({...manifest,name:'AAMIX Pruebas',short_name:'Pruebas'}));
+await fs.writeFile(path.join(preview,'build-info.json'),JSON.stringify({source_commit:report.source_commit,channel:'pruebas',offline:true}));

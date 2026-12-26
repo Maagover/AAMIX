@@ -97,6 +97,15 @@ func check_scroll(target,context):
 	await swipe(point,Vector2(0,340))
 	await frames(5)
 
+func check_social_layout():
+	var panels=nodes().filter(func(n):return n.has_meta("social_panel"))
+	check(panels.size()==1,"Single multiplayer panel")
+	if panels.size()!=1:return
+	var panel=panels[0]
+	var area=panel.get_parent()
+	check(absf(panel.position.y*2+panel.size.y-area.size.y)<3,"Centered inside scroll area")
+	check(panel.size.y<=panel.get_combined_minimum_size().y+1,"Panel hugs the controls")
+
 func run():
 	root.size=Vector2i(480,900);root.content_scale_size=Vector2i(480,900)
 	b=load("res://main.tscn").instantiate();root.add_child(b);b.mobile_layout=true;b.compact_layout=true;b.animations_enabled=false;b.automation_pause=true
@@ -216,7 +225,13 @@ func run():
 	b.collection.events_deadline_tick=0;b.collection.expire_events();await frames()
 	check(b.screen=="missions" and find_button("Evento")==null,"Expired event closes and hides the tab")
 	await screen("home");await click("Multijugador");check(b.screen=="multiplayer","Multiplayer button opens its hub")
+	check_social_layout()
 	await click("Partida privada");check(b.online_ui.section=="private","Private game opens room choices")
+	check_social_layout()
+	for mode in ["create","join"]:
+		b.online_ui.choose_mode(mode);await frames();check_social_layout()
+	for page in ["trades","friends"]:
+		await screen(page);check_social_layout()
 	b.collection.busy=false;b.social.busy=false
 	await screen("account");b.account.password_recovery=true;b.render();await frames();check(find_button("Guardar contraseña")!=null,"Recovery link session routes to password form")
 	b.account.password_recovery=false;b.account_register=false

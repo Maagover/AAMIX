@@ -66,7 +66,7 @@
         <img src="aamix.webp" alt="AAMIX">
       </h1>
       <button id="play" type="button">Pulsa para jugar</button>
-      <progress id="progress" hidden aria-label="Descarga del juego"></progress>
+      <progress id="progress" hidden aria-label="Carga del juego"></progress>
       <p id="status" role="status">Juega como invitado o inicia sesión con tu cuenta de PC.</p>
       <p id="rotate">Gira el celular en vertical para ver mejor el tablero.</p>
     </div>
@@ -164,7 +164,7 @@
       play.hidden=true;
       progress.hidden=false;
       progress.removeAttribute('value');
-      message.textContent='Cargando AAMIX…';
+      message.textContent='Cargando juego…';
       try{
         if(typeof Engine==='undefined')throw new Error('Recarga la página para descargar el juego.');
         const missing=Engine.getMissingFeatures({threads:false});
@@ -175,7 +175,7 @@
             if(total>0){
               progress.max=total;
               progress.value=current;
-              message.textContent=current>=total?'Preparando la partida…':'Descargando el juego · '+Math.floor(current/total*100)+'%';
+              message.textContent=current>=total?'Preparando la partida…':'Cargando juego · '+Math.floor(current/total*100)+'%';
             }
           },
           onExit:showExit

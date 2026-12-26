@@ -1,0 +1,33 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+// Apply drafts only to a clean, disposable project after both live exports.
+export async function preparePreview(root,project,build) {
+  const draft=path.join(build,'preview-source');
+  await fs.rm(draft,{recursive:true,force:true});
+  await fs.cp(project,draft,{recursive:true,filter:file=>path.basename(file)!=='.godot'});
+  await fs.cp(path.join(root,'pruebas'),draft,{recursive:true});
+  async function patch(file,pattern,value) {
+    const target=path.join(draft,file);
+    const original=await fs.readFile(target,'utf8');
+    const next=original.replace(pattern,()=>value);
+    if(next===original)throw new Error('Missing preview hook in '+file);
+    await fs.writeFile(target,next);
+  }
+  await fs.writeFile(path.join(draft,'data/cuentas.json'),'{}');
+  await patch('account.gd',/func _ready\(\):[\s\S]*?(?=\nfunc )/,'func _ready():\n\tconfigured=false\n');
+  await patch('main.tscn','res://main.gd','res://preview.gd');
+  await patch('project.godot',/config\/custom_user_dir_name="[^"]+"/,'config/custom_user_dir_name="AAMIX-Pruebas"');
+  await patch('web/shell.html',/<title>.*<\/title>/,'<title>AAMIX · Pruebas</title>\n<meta name="robots" content="noindex,nofollow">\n<meta http-equiv="Content-Security-Policy" content="connect-src \'self\' blob: data:">');
+  await patch('web/shell.html',/window\.aamixSession =[\s\S]*?(?=const config = \$GODOT_CONFIG)/,'// Offline build. No session storage or RPC bridge.\n    ');
+  await patch('web/shell.html','Pulsa para jugar','Entrar a pruebas');
+  await patch('web/shell.html','Juega como invitado o inicia sesión con tu cuenta de PC.','Perfil de prueba · Sin conexión al servidor. Recarga para reiniciar.');
+  // No network calls, including retries. The trial has only local decks.
+  for (const [file,signature,guard] of [
+    ['collection.gd','func request(endpoint, body):','if account.service_url.is_empty():return fail("Solo disponible en el juego principal")'],
+    ['social.gd','func request(endpoint, payload, quiet = false):','if board.account.service_url.is_empty():return false'],
+    ['online_match.gd','func request(endpoint,body):','if board.account.service_url.is_empty():return {"ok":false}'],
+    ['rewards_ui.gd','func prepare_match(deck_id, challenge_stage = 0, event_battle = false):','if board.account.service_url.is_empty():return board.owned_deck(deck_id).duplicate(true)']
+  ]) await patch(file,signature,signature+'\n\t'+guard);
+  return draft;
+}
