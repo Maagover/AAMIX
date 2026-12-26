@@ -1621,6 +1621,7 @@ func show_winner():
 	var result_art = asset_image("estetica_v014/resultado_victoria.png" if victory else "estetica_v014/resultado_derrota.png",680,230,true)
 	result_art.set_meta("result_art","victory" if victory else "defeat")
 	v.add_child(result_art)
+	if online.in_match():online_ui.ranking.result(v,online.room)
 	var controls = box(v,false,18)
 	controls.alignment = BoxContainer.ALIGNMENT_CENTER
 	if online.in_match():
@@ -2059,6 +2060,7 @@ func rematch():
 	open_single()
 
 func show_multiplayer(private_room = false):
+	online_ui.ranking.departure={}
 	online_ui.section = "private" if private_room or not online.room.is_empty() else "hub"
 	screen = "multiplayer"
 	render()

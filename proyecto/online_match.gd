@@ -415,6 +415,7 @@ func stage(request_id,error_text = "",before = {}):
 
 func leave():
 	if room.is_empty() or not await acquire_control(): return false
+	var playing=room.get("status")=="playing"
 	if str(room.get("status","")) == "finished":
 		var cancelled = await rematch_action("cancel")
 		if not cancelled:return false
@@ -422,7 +423,11 @@ func leave():
 	var reply = await request("aamix_mp_leave",{"p_room_id":room.room_id})
 	if not reply.get("ok",false): return false
 	clear()
-	status="Abandonaste la partida." if str(reply.data.get("status",""))=="finished" else "Sala cerrada."
+	board.online_ui.ranking.departure={}
+	if playing and reply.data.get("elo") is Dictionary:
+		board.online_ui.section="private"
+		board.online_ui.ranking.departure={"room_id":reply.data.room_id,"elo":reply.data.elo,"owner":board.account.player_id()}
+	status="Abandonaste la partida." if playing and str(reply.data.get("status",""))=="finished" else "Sala cerrada."
 	board.reset_match()
 	board.screen = "multiplayer"
 	board.render()

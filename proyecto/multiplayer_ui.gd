@@ -2,12 +2,15 @@ extends RefCounted
 var board
 var online
 var section = "hub"
+var ranking
 
 func _init(value):
 	board = value
 	online = board.online
+	ranking=preload("res://ranking.gd").new(board)
 
 func render_screen():
+	if ranking.active() and board.account.signed_in():ranking.draw();return
 	var center = CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	board.add_child(center)
@@ -57,6 +60,8 @@ func render_screen():
 		var reconnect = board.button("Retomar sala",online.discover,online.busy)
 		reconnect.set_meta("mp_resume",true)
 		content.add_child(reconnect)
+		content.add_child(board.button("Ranking",ranking.open))
+		ranking.lobby_result(content)
 		if not online.status.is_empty(): content.add_child(board.centered_label(online.status,15,board.MUTED))
 		content.add_child(board.button("Volver",board.go_home))
 
@@ -166,6 +171,7 @@ func render_room(content):
 			portrait.add_child(board.profiles.avatar(str(entry.get("avatar_code","")),72))
 			info.add_child(portrait)
 		info.add_child(board.centered_label(str(entry.get("name","Esperando jugador…")),21))
+		if entry.has("elo"):info.add_child(board.centered_label("%d Elo"%entry.elo,18,board.GOLD))
 		var confirmed=online.room.get("confirmed",[false,false])
 		info.add_child(board.centered_label(("Confirmado" if bool(confirmed[p]) else "Por confirmar") if not entry.is_empty() else "Comparte el código",15,board.MUTED))
 	content.add_child(board.centered_label(online.status,16,board.MUTED))
@@ -211,6 +217,7 @@ func request_rematch():
 	await online.rematch_action("request",chosen)
 
 func render_rematch(content):
+	ranking.result(content,online.room)
 	var rematch=online.room.get("rematch",{})
 	var cancelled=bool(rematch.get("cancelled",false))
 	content.add_child(board.centered_label("Revancha cancelada" if cancelled else "¿Otra partida?",27,board.GOLD))

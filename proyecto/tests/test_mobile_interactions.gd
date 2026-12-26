@@ -226,8 +226,37 @@ func run():
 	check(b.screen=="missions" and find_button("Evento")==null,"Expired event closes and hides the tab")
 	await screen("home");await click("Multijugador");check(b.screen=="multiplayer","Multiplayer button opens its hub")
 	check_social_layout()
+	check(find_button("Ranking")==null,"Ranking is inside private rooms only")
 	await click("Partida privada");check(b.online_ui.section=="private","Private game opens room choices")
 	check_social_layout()
+	check(find_button("Ranking")!=null,"Ranking entry in private menu")
+	var ranking=b.online_ui.ranking
+	ranking.owner=b.account.player_id()
+	b.online_ui.section="ranking"
+	ranking.rows=[]
+	for i in range(25):
+		ranking.rows.append({"position":i+1,"elo":1150-i,"wins":12,"losses":5,"mine":i==20,"name":"Jugador "+str(i+1),"avatar_code":""})
+	b.render();await frames()
+	var rank_tiles=nodes().filter(func(n):return n.has_meta("rank_row"))
+	check(rank_tiles.size()==26 and rank_tiles.back().get_meta("pinned") and b.control_on_screen(rank_tiles.back()),"Pinned player below standings")
+	check(not nodes().any(func(n):return n is Label and n.text=="Victorias"),"No record in public rows")
+	await touch_node(rank_tiles[0])
+	check(nodes().any(func(n):return n is Label and n.text=="Victorias"),"Tap opens profile")
+	if not b.overlay_shades.is_empty():b.close_overlay(b.overlay_shades.back())
+	await touch("?")
+	check(nodes().any(func(n):return n is Label and n.text.begins_with("5. ")),"Rules include first appearance")
+	if not b.overlay_shades.is_empty():b.close_overlay(b.overlay_shades.back())
+	await check_scroll(rank_tiles[3],"Ranking")
+	ranking.result(b.mobile.page_root,{"room_id":"demo","elo":{"before":1000,"delta":16}})
+	check(nodes().any(func(n):return n.has_meta("elo_result") and n.text=="1016 Elo"),"Actual room delta applied")
+	b.animations_enabled=true
+	ranking.result(b.mobile.page_root,{"room_id":"loss","elo":{"before":1016,"delta":-17}})
+	var score=nodes().filter(func(n):return n.has_meta("elo_result")).back()
+	check(score.text=="1016 Elo","Animated rating starts from prior total")
+	await create_timer(1.0).timeout
+	check(score.text=="999 Elo","Animation ends at server score")
+	b.animations_enabled=false
+	ranking.back();await frames()
 	for mode in ["create","join"]:
 		b.online_ui.choose_mode(mode);await frames();check_social_layout()
 	for page in ["trades","friends"]:

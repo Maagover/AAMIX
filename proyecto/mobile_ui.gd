@@ -825,6 +825,7 @@ func multiplayer():
 	if not b.account.signed_in():b.screen="account";account();return
 	var online=b.online
 	var ui=b.online_ui
+	if ui.ranking.active():ui.ranking.draw();return
 	var title="Multijugador"
 	var back=b.go_home
 	if not online.room.is_empty():title="Sala privada"
@@ -858,6 +859,7 @@ func multiplayer():
 				box.free()
 				center_art(info,b.asset_image("dorso.jpg",92,130))
 			text(info,str(entry.get("name","Esperando jugador")),18,true)
+			if entry.has("elo"):text(info,"%d Elo"%entry.elo,16,true)
 			text(info,"Confirmado" if online.room.get("confirmed",[false,false])[p] else "Por confirmar",14,true)
 		if online.status!="":text(body,online.status,17,true)
 		if str(online.room.get("status","")) in ["waiting","ready"]:
@@ -882,6 +884,8 @@ func multiplayer():
 		route(body,"Crear sala",ui.choose_mode.bind("create"),"+",false,online.busy)
 		route(body,"Unirme con código",ui.choose_mode.bind("join"),"#",false,online.busy)
 		route(body,"Retomar sala",online.discover,"reload",false,online.busy)
+		route(body,"Ranking",ui.ranking.open,"#")
+		ui.ranking.lobby_result(body)
 		text(body,"Quien crea la sala debe mantener el juego en primer plano.",16,true)
 	if online.status!="":text(body,online.status,17,true)
 
