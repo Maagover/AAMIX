@@ -168,7 +168,7 @@ func page(title, back = Callable(), paper = true):
 	outer.set_meta("mobile_screen",b.screen)
 	page_root=outer
 	if title!="":
-		var floating=b.screen in ["challenges","deck_builder"] or (b.screen=="cards" and b.cards_tab=="collection") or (b.screen=="packs" and b.collection.pending_opening is Dictionary)
+		var floating=b.screen in ["challenges","deck_builder"] or (b.screen=="cards" and b.cards_tab=="collection") or b.rewards.pack_music_suspended()
 		var compact_head=b.screen in ["shop","missions","event","deck_builder","friends","trades","packs","cards","challenges"]
 		if not floating and not (b.screen=="account" and b.account.signed_in()) and b.screen not in ["fiesta","gift_code","multiplayer","friends","trades"]:
 			center_art(outer,b.asset_image("logo_color.png",156 if compact_head else 224,39 if compact_head else 68,true))

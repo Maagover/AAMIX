@@ -16,6 +16,7 @@ const TurnShader=preload("res://card_turn.gdshader")
 const CUT=134.0
 var preview_only=false
 var waiting_for_cards=false
+var arrival_start=-1
 var start_point=Vector2.ZERO
 var motion_samples=[]
 var initial_pose=Vector2.ZERO
@@ -73,7 +74,6 @@ func configure(owner_board, codes, index = 0, already_open = false, id = "", alr
 	return self
 
 func _ready():
-	board.hover_feedback(self,1.015)
 	rebuild()
 
 func rebuild():
@@ -82,7 +82,9 @@ func rebuild():
 	dragging=false
 	rotating=false
 	angles=Vector2.ZERO
-	for child in get_children(): child.queue_free()
+	for child in get_children():
+		child.hide()
+		child.queue_free()
 	current = null
 	packet = null
 	packet_closed = null
@@ -153,6 +155,7 @@ func rebuild():
 	if board.mobile_layout:hint.add_theme_color_override("font_color",Color("fff3d9"))
 	set_meta("pack_reveal",true)
 	show_singular_if_needed()
+	if arrival_start>=0 and revealed==0:arrive()
 
 func show_singular_if_needed():
 	if sealed or not preload("res://deck_rules.gd").canonical(cards[revealed]) in SINGULARS or not is_instance_valid(current):return
@@ -213,10 +216,9 @@ func update_singular_pose(elapsed,front_texture):
 	current.set_meta("singular_spin_progress",progress)
 
 func trace_tear():
-	var direction=signf(travel)
 	var amount=clampf(absf(travel)/CUT,0,1)
-	packet.rotation=direction*amount*.045
-	packet.position.x=packet_origin.x+direction*amount*10.0
+	var brightness=1.0+.08*amount
+	packet_closed.modulate=Color(brightness,brightness,brightness)
 	hint.text="Suelta para romper" if amount>=1 else ""
 
 func stack_position(depth,pose):
@@ -327,7 +329,7 @@ func _notification(what):
 func add_wrapper(opened):
 	var art=HalloweenPackArt if pack_kind=="halloween" else (NormalPackArt if pack_kind=="normal_card" else PackArt)
 	var wrapper=art.view(PACK_ART_SIZE,opened)
-	wrapper.position=packet_origin+Vector2(0,14 if opened else 0)
+	wrapper.position=packet_origin
 	add_child(wrapper)
 	return wrapper
 
@@ -335,11 +337,23 @@ func arrive():
 	if not is_inside_tree() or sealed or not board.animations_enabled:return
 	if not is_instance_valid(layers):return
 	if board.mobile_layout:
+		# Layout and inventory updates can rebuild the view during the handoff.
+		# Keep the wrapper fixed and resume the same fade on the replacement view.
+		if arrival_start<0:return
+		var elapsed=(Time.get_ticks_msec()-arrival_start)/1000.0
+		if elapsed>=.32:return
 		var wrapper=add_wrapper(true)
-		var exit=wrapper.create_tween().set_parallel(true)
-		exit.tween_property(wrapper,"position:y",packet_origin.y+220,.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		exit.tween_property(wrapper,"modulate:a",0.0,.29)
-		exit.chain().tween_callback(wrapper.queue_free)
+		var pile=layers
+		var blend=func(t):
+			var progress=smoothstep(0.0,.32,t)
+			wrapper.modulate.a=1.0-progress
+			pile.modulate.a=smoothstep(0.0,.19,t)
+			pile.position.y=36.0*(1.0-progress)
+		blend.call(elapsed)
+		var fade=wrapper.create_tween()
+		fade.tween_method(blend,elapsed,.32,.32-elapsed)
+		fade.tween_callback(wrapper.queue_free)
+		return
 	if animating:return
 	var arrival=layers.create_tween().set_parallel(true)
 	layers.position.y=96
@@ -386,8 +400,6 @@ func open_packet():
 		rip.tween_property(strip,"position",Vector2(direction*170,-104),.37).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		rip.tween_property(strip,"rotation",direction*.58,.34)
 		rip.tween_property(strip,"modulate:a",0.0,.18).set_delay(.17)
-		rip.tween_property(packet,"position",packet_origin+Vector2(0,14),.16)
-		rip.tween_property(packet,"rotation",0.0,.16)
 		await rip.finished
 	strip.hide()
 	set_opening_stage("opened")
@@ -396,7 +408,6 @@ func open_packet():
 		return
 	if board.animations_enabled:
 		var fall=create_tween().set_parallel(true)
-		fall.tween_property(packet,"position:y",packet_origin.y+220,.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		fall.tween_property(packet,"modulate:a",0.0,.3)
 		await fall.finished
 	animating=false

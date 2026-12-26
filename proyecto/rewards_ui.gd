@@ -13,6 +13,7 @@ var code_text = ""
 var opening_request = ""
 var opening_request_kind = "tc"
 var opening_in_flight = false
+var arrival_start = -1
 var opening_request_all = false
 var reveal_id = ""
 var reveal_index = 0
@@ -466,6 +467,7 @@ func render_packs(body):
 			reveal_index = 0
 			# A web opening is requested only after the seal was torn.
 			reveal_open = board.mobile_layout and opening_in_flight
+			arrival_start = Time.get_ticks_msec() if reveal_open else -1
 		if reveal_index < count:
 			var opening_id = str(pending.opening_id)
 			var reveal = PackReveal.new().configure(board,codes,reveal_index,reveal_open,opening_id,singular_seen_openings.has(opening_id+":"+str(reveal_index)),kind,pending.get("new_card_indices",[]))
@@ -473,9 +475,8 @@ func render_packs(body):
 			reveal.progress_changed.connect(func(value): reveal_index = value)
 			reveal.singular_arrived.connect(func(id): singular_seen_openings[id] = true)
 			reveal.finished.connect(func(): board.render())
+			if board.mobile_layout and reveal_open and reveal_index==0:reveal.arrival_start=arrival_start
 			body.add_child(reveal)
-			if board.mobile_layout and reveal_open and reveal_index==0:
-				reveal.arrive.call_deferred()
 		else:
 			centered(body,"¡Una carta para tu colección!" if count == 1 else "¡%d cartas para tu colección!" % count,30,board.GOLD)
 			var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(1050,430)
