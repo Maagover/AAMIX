@@ -130,6 +130,7 @@ var modal_open = false
 var automation_pause = false
 var bot_clock = 0.0
 var draft = []
+var lane_offsets = {}
 var focus_uid = -1
 var textures = {}
 var targets = []
@@ -802,7 +803,7 @@ func lanes(parent, p):
 		var title = label("LÍNEA DE\n" + ("ATAQUE" if z == "attack" else "DEFENSA"), 11, MUTED)
 		title.custom_minimum_size.x = 76
 		h.add_child(title)
-		var scroll = ScrollContainer.new()
+		var scroll = preload("res://lane_scroll.gd").new()
 		fill(scroll)
 		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		scroll.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -812,6 +813,7 @@ func lanes(parent, p):
 		var current = game.players[p][z].duplicate()
 		if p == human and z == "defense": current = current.filter(func(u): return u not in draft)
 		if p == human and z == "attack": current.append_array(draft)
+		scroll.setup(self,p,z,current.size())
 		for uid in current: card(cards, uid, "draft_attack" if uid in draft else z, p, 60 if compact_layout else (CARD_SIZE.x if p == human else 88), 82 if compact_layout else (90 if tutorial.active else (CARD_SIZE.y if p == human else 106)), uid in draft or block_marker_visible(uid))
 
 func human_table(parent):
@@ -1461,6 +1463,7 @@ func begin_prepared_match():
 	match_decks[computer] = pending_match.opponent.duplicate(true)
 	last_opponent_deck = match_decks[computer].duplicate(true)
 	if match_decks[computer] == null or match_decks[computer].is_empty(): return
+	lane_offsets.clear()
 	game.new_game(-1, match_decks)
 	track_festival_start(pending_match)
 	pending_match = {}
@@ -2179,6 +2182,7 @@ func collection_changed():
 	if gift_received: celebrate_reward("¡Tu mazo inicial!","Todo listo para el Desafío AAMIX.",deck_cover_texture(collection.gift.get("deck_id","")))
 
 func reset_match():
+	lane_offsets.clear()
 	festival_round=false
 	selected_event_battle = false
 	active_event_battle = false

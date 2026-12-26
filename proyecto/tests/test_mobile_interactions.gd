@@ -302,6 +302,51 @@ func run():
 	b.game.actor=b.human;b.game.active=b.human;b.game.phase="main";b.game.winner=-1
 	b.game.pending.clear();b.game.payment_request.clear()
 	b.presenting=false;b.render();await frames()
+	var groups=[]
+	for player in [b.human,b.computer]:
+		for zone in ["attack","defense"]:
+			var original=b.game.players[player][zone].duplicate()
+			var ids=[]
+			for index in range(9):ids.append(b.game.spawn("0102",player))
+			b.game.players[player][zone]=ids
+			groups.append([player,zone,original,ids])
+	b.clear_tap_selection()
+	b.render();await frames()
+	for group in groups:
+		var last_card=b.targets.filter(func(n):return n.uid==group[3].back())[0]
+		var lane=last_card.get_parent().get_parent()
+		var bounds=lane.get_global_rect()
+		var start=bounds.position+Vector2(bounds.size.x*.75,bounds.size.y*.5)
+		for repeat in 3:await swipe(start,Vector2(-bounds.size.x*.64,2))
+		check(bounds.has_point(last_card.get_global_rect().get_center()),"Last ally reachable in "+group[1])
+		check(b.tap_selection.is_empty() and b.draft.is_empty() and b.overlay_shades.is_empty(),"Lane pan does not select, inspect or play")
+	b.render();await frames()
+	var far=b.targets.filter(func(n):return n.uid==groups[1][3].back())[0]
+	check(b.control_on_screen(far),"Lane offset survives table redraw")
+	await click_node(far,Vector2.ZERO,true)
+	check(not b.overlay_shades.is_empty(),"Can inspect the last ally after panning")
+	if not b.overlay_shades.is_empty():b.close_overlay(b.overlay_shades.back())
+	b.game.players[b.human].defense=groups[1][3].slice(0,5)
+	b.game.players[b.human].attack=[]
+	b.render();await frames()
+	var fifth=b.targets.filter(func(n):return n.uid==groups[1][3][4])[0]
+	var five_lane=fifth.get_parent().get_parent()
+	var middle_lane=five_lane.get_global_rect().get_center()
+	await swipe(middle_lane,Vector2(100,0))
+	check(five_lane.scroll_horizontal==0,"Swipe back reaches the first ally")
+	await swipe(middle_lane,Vector2(-100,0))
+	check(five_lane.scroll_horizontal>0 and five_lane.get_global_rect().encloses(fifth.get_global_rect().grow(-1)),"Fifth ally is fully reachable")
+	await touch_node(fifth)
+	check(b.tap_selection.get("uid")==fifth.uid,"Tap selects fifth ally after scrolling")
+	b.clear_tap_selection()
+	await swipe(fifth.get_global_rect().get_center(),Vector2(0,-105))
+	check(groups[1][3][4] in b.draft,"Vertical drag still sends the fifth ally to attack")
+	b.draft.clear()
+	for group in groups:
+		b.game.players[group[0]][group[1]]=group[2]
+		for uid in group[3]:b.game.instances.erase(uid)
+	b.clear_tap_selection()
+	b.render();await frames()
 	check(b.can_activate(item),"Equipped ability is available on a Lucha ally")
 	var opponent=b.targets.filter(func(n):return n.uid==rival and n.zone=="defense")[0]
 	check(opponent.get_child(0) is TextureRect and opponent.get_child(0).rotation==0,"Opponent faces the player")

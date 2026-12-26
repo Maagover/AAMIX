@@ -175,7 +175,7 @@ func lane(owner,zone,title,rect):
 	var box=b.style(Color("c1bab1"),Color.TRANSPARENT,13);box.content_margin_left=0;box.content_margin_top=0;box.content_margin_bottom=0;box.content_margin_right=0;holder.add_theme_stylebox_override("panel",box)
 	var content=Control.new();content.mouse_filter=Control.MOUSE_FILTER_PASS;holder.add_child(content)
 	var caption=b.mobile.emphasize(b.label(title,20,Color("493720")));caption.position=Vector2(13,14);content.add_child(caption)
-	var scroll=ScrollContainer.new();scroll.mouse_filter=Control.MOUSE_FILTER_PASS;scroll.position=Vector2(114,5);scroll.size=Vector2(rect.size.x-scroll.position.x-8,rect.size.y-10);scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER;scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.scroll_deadzone=24;content.add_child(scroll)
+	var scroll=preload("res://lane_scroll.gd").new();scroll.mouse_filter=Control.MOUSE_FILTER_PASS;scroll.position=Vector2(114,5);scroll.size=Vector2(rect.size.x-scroll.position.x-8,rect.size.y-10);scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER;scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.scroll_deadzone=24;content.add_child(scroll)
 	var row=b.box(scroll,false,9);row.mouse_filter=Control.MOUSE_FILTER_PASS
 	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var height=rect.size.y-14
@@ -183,5 +183,6 @@ func lane(owner,zone,title,rect):
 	var cards=b.game.players[owner][zone].duplicate()
 	if owner==b.human and zone=="defense":cards=cards.filter(func(u):return u not in b.draft)
 	if owner==b.human and zone=="attack":cards.append_array(b.draft)
+	scroll.setup(b,owner,zone,cards.size())
 	for uid in cards:
 		b.card(row,uid,"draft_attack" if uid in b.draft else zone,owner,width,height,uid in b.draft or b.block_marker_visible(uid))

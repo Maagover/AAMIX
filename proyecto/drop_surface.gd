@@ -48,6 +48,10 @@ func _gui_input(event):
 				if board.tap_surface(self): accept_event()
 				elif clicked.is_valid(): clicked.call()
 		return
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed and tap_started>=0:
+		tap_started=-1
+		if not event.canceled and zone=="defense" and board.cancel_block_on_click(uid):accept_event()
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		if (board.presenting or board.fx.busy) and not event.double_click and zone!="inspection": return
 		if event.double_click:
@@ -58,7 +62,13 @@ func _gui_input(event):
 				return
 		if board.tutorial.active and board.screen=="table" and board.tutorial.click_surface(self):
 			accept_event();return
-		if zone=="defense" and uid!=-1 and board.cancel_block_on_click(uid):accept_event();return
+		if zone=="defense" and uid!=-1:
+			# A horizontal drag on a blocking ally must not cancel its block.
+			if get_parent().get_parent().has_meta("ally_lane") and uid in board.game.blocks.values():
+				press_origin=event.position
+				tap_started=Time.get_ticks_msec()
+				return
+			if board.cancel_block_on_click(uid):accept_event();return
 		if clicked.is_valid(): clicked.call()
 
 func _process(_delta):
