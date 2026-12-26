@@ -612,7 +612,7 @@ func rewards():
 	if not b.account.signed_in():b.screen="account";account();return
 	if pack_selection.get("owner","")!=b.account.player_id() or b.collection.pending_opening is Dictionary:pack_selection.clear()
 	var preparing=b.screen=="packs" and not pack_selection.is_empty()
-	var opening=b.screen=="packs" and (preparing or b.collection.pending_opening is Dictionary)
+	var opening=b.screen=="packs" and (preparing or b.rewards.opening_in_flight or b.collection.pending_opening is Dictionary)
 	if b.screen=="event" and b.collection.active_events().is_empty():
 		b.screen="missions"
 		b.rewards.mission_tab="daily"
@@ -658,9 +658,6 @@ func rewards():
 			if child.has_meta("pack_reveal"):pack_controls(body,child)
 	else:
 		collection_tabs(body)
-		if b.rewards.opening_in_flight:
-			text(body,"Preparando tus cartas…",20,true)
-			return
 		var kinds=[["tc",b.collection.packs,"Sobres TC",preload("res://pack_art.gd")],["normal_card",b.collection.normal_packs,"Carta aleatoria",preload("res://normal_pack_art.gd")],["halloween",b.collection.halloween_packs,"AAMIX Halloween",preload("res://halloween_pack_art.gd")]]
 		var empty=true
 		for pack in kinds:
@@ -688,7 +685,7 @@ func rewards():
 				compact(button(actions,"Elegir uno",prepare_pack.bind(pack[0]),busy,true),46,16)
 				if int(pack[1])>1:compact(button(actions,"Elegir todos",prepare_pack.bind(pack[0],true),busy),46,16)
 		if empty:text(body,"No tienes sobres por abrir",22,true)
-	if b.collection.status!="":text(body,b.collection.status,16)
+	if b.collection.status!="" and not (opening and b.collection.busy):text(body,b.collection.status,16)
 
 func pack_controls(body,reveal):
 	reveal.custom_minimum_size=Vector2(0,570)

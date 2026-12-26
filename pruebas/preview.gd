@@ -23,6 +23,7 @@ func _ready():
 	social.loaded=true
 	season={"played":0,"wins":0,"last":"","claimed":[],"extras":{}}
 	restore_festival()
+	collection.packs=maxi(1,collection.packs)
 	match_finished.connect(festival_result)
 	match_started.disconnect(rewards.match_started)
 	match_finished.disconnect(rewards.match_finished)
@@ -110,7 +111,11 @@ func local_pack(kind,all_packs):
 	if collection.pending_opening is Dictionary or kind not in ["normal_card","tc"]:return
 	var key="normal_packs" if kind=="normal_card" else "packs"
 	var amount=collection.get(key) if all_packs else 1
-	if amount<1 or collection.get(key)<amount:return
+	if amount<1 or collection.get(key)<amount or rewards.opening_in_flight:return
+	rewards.opening_request_kind=kind
+	rewards.opening_in_flight=true
+	render()
+	await get_tree().create_timer(.65).timeout
 	var pool=game.catalog.keys().filter(func(code):return str(code).is_valid_int() and str(code).begins_with("01") and game.catalog[code].clase!="Recurso")
 	var cards=[]
 	for n in range(amount*(1 if kind=="normal_card" else 5)):
@@ -121,11 +126,11 @@ func local_pack(kind,all_packs):
 	collection.set(key,collection.get(key)-amount)
 	collection.pending_opening={"opening_id":collection.request_id(),"kind":kind,"cards":cards,"pack_count":amount}
 	save_festival()
-	rewards.opening_in_flight=true
 	render()
 	rewards.opening_in_flight=false
 
 func finish_local_pack():
+	collection.packs=maxi(1,collection.packs)
 	collection.pending_opening=null
 	rewards.reveal_id=""
 	rewards.reveal_index=0

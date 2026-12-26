@@ -15,6 +15,7 @@ signal torn
 const TurnShader=preload("res://card_turn.gdshader")
 const CUT=134.0
 var preview_only=false
+var waiting_for_cards=false
 var start_point=Vector2.ZERO
 var motion_samples=[]
 var initial_pose=Vector2.ZERO
@@ -91,6 +92,11 @@ func rebuild():
 	# frames register that body at the same point, including the torn flap.
 	packet_origin = Vector2(origin.x + 148.0 - (450.0 - PackArt.FRAME.position.x) / PackArt.FRAME.size.x * PACK_ART_SIZE.x, origin.y - 52.0)
 	if pack_kind in ["normal_card","halloween"]: packet_origin = Vector2(origin.x + 148.0 - PACK_ART_SIZE.x * .5,origin.y - 52.0)
+	if waiting_for_cards:
+		mouse_filter=Control.MOUSE_FILTER_IGNORE
+		add_wrapper(board.mobile_layout)
+		set_opening_stage("opened" if board.mobile_layout else "sealed")
+		return
 	opening_stage = "sealed" if sealed else "cards"
 	set_meta("opening_stage", opening_stage)
 	caption=board.label("Rasga el borde superior" if sealed else "Mueve para inclinar",19,board.MINT)
@@ -318,9 +324,23 @@ func _notification(what):
 		if sealed:trace_tear()
 		else:reset_pose()
 
+func add_wrapper(opened):
+	var art=HalloweenPackArt if pack_kind=="halloween" else (NormalPackArt if pack_kind=="normal_card" else PackArt)
+	var wrapper=art.view(PACK_ART_SIZE,opened)
+	wrapper.position=packet_origin+Vector2(0,14 if opened else 0)
+	add_child(wrapper)
+	return wrapper
+
 func arrive():
-	if not is_inside_tree() or animating or sealed or not board.animations_enabled:return
+	if not is_inside_tree() or sealed or not board.animations_enabled:return
 	if not is_instance_valid(layers):return
+	if board.mobile_layout:
+		var wrapper=add_wrapper(true)
+		var exit=wrapper.create_tween().set_parallel(true)
+		exit.tween_property(wrapper,"position:y",packet_origin.y+220,.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		exit.tween_property(wrapper,"modulate:a",0.0,.29)
+		exit.chain().tween_callback(wrapper.queue_free)
+	if animating:return
 	var arrival=layers.create_tween().set_parallel(true)
 	layers.position.y=96
 	layers.modulate.a=0
@@ -366,17 +386,19 @@ func open_packet():
 		rip.tween_property(strip,"position",Vector2(direction*170,-104),.37).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		rip.tween_property(strip,"rotation",direction*.58,.34)
 		rip.tween_property(strip,"modulate:a",0.0,.18).set_delay(.17)
-		rip.tween_property(packet,"position:y",packet_origin.y+14,.16)
+		rip.tween_property(packet,"position",packet_origin+Vector2(0,14),.16)
+		rip.tween_property(packet,"rotation",0.0,.16)
 		await rip.finished
+	strip.hide()
 	set_opening_stage("opened")
+	if preview_only:
+		torn.emit()
+		return
 	if board.animations_enabled:
 		var fall=create_tween().set_parallel(true)
 		fall.tween_property(packet,"position:y",packet_origin.y+220,.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		fall.tween_property(packet,"modulate:a",0.0,.3)
 		await fall.finished
-	if preview_only:
-		torn.emit()
-		return
 	animating=false
 	set_opening_stage("cards")
 	rebuild()

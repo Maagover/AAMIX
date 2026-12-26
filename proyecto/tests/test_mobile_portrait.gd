@@ -116,6 +116,15 @@ func run():
 	await create_timer(.7).timeout
 	check(tears[0]==1 and b.collection.packs==3,"One tear submits only one request to a stub")
 	b.mobile.cancel_pack();await frames()
+	b.rewards.opening_in_flight=true
+	for kind in ["tc","normal_card","halloween"]:
+		b.rewards.opening_request_kind=kind
+		await render_screen("packs")
+		var waiting=b.interface_nodes(b.mobile.page_root)
+		check(waiting.any(func(n):return n.get_meta("pack_art","")=="open" and n.is_visible_in_tree()),"Open wrapper stays visible while loading "+kind)
+		check(not waiting.any(func(n):return n is Label and ("Preparando tus cartas" in n.text or "Cargando tus cartas" in n.text)),"No loading caption")
+	b.rewards.opening_in_flight=false
+	b.rewards.opening_request_kind="tc"
 	b.collection.pending_opening={"kind":"tc","pack_count":1,"opening_id":"local","cards":["0101","0102","0103","0104","0105"]}
 	await render_screen("packs")
 	var reveal=b.interface_nodes(b.mobile.page_root).filter(func(n):return n.has_meta("pack_reveal"))

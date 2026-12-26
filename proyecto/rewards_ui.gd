@@ -262,7 +262,7 @@ func render_screen():
 	elif board.screen == "missions": render_mission(body)
 	elif board.screen == "event": render_event(body)
 	else: render_packs(body)
-	if not board.collection.status.is_empty():
+	if not board.collection.status.is_empty() and not (board.screen=="packs" and opening_in_flight):
 		var status = board.label(board.collection.status,17,board.MINT)
 		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if board.screen == "gift_code" else HORIZONTAL_ALIGNMENT_LEFT
@@ -443,6 +443,12 @@ func claim_mission(mission_id = "play_one"):
 
 func render_packs(body):
 	var pending = board.collection.pending_opening
+	if opening_in_flight and not pending is Dictionary:
+		var waiting=PackReveal.new().configure(board,[],0,false,"",false,opening_request_kind)
+		waiting.waiting_for_cards=true
+		if board.mobile_layout:waiting.custom_minimum_size=Vector2(0,570)
+		body.add_child(waiting)
+		return
 	if pending is Dictionary:
 		var kind = str(pending.get("kind","tc"))
 		var per_pack = 1 if kind in ["normal_card","halloween"] else 5
